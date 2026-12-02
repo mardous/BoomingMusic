@@ -2,7 +2,6 @@ package com.mardous.booming.playback.processor
 
 import android.net.Uri
 import androidx.annotation.OptIn
-import androidx.media3.common.C
 import androidx.media3.common.Timeline
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
@@ -11,8 +10,6 @@ import com.mardous.booming.data.local.ReplayGainTagExtractor
 import com.mardous.booming.data.model.replaygain.ReplayGain
 import com.mardous.booming.data.model.replaygain.ReplayGainMode
 import com.mardous.booming.playback.contentUri
-import com.mardous.booming.playback.processor.ByteUtils.getInt24
-import com.mardous.booming.playback.processor.ByteUtils.putInt24
 import java.nio.ByteBuffer
 import kotlin.math.log10
 import kotlin.math.min
@@ -92,52 +89,66 @@ class ReplayGainAudioProcessor(
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_24BIT
+        if (inputAudioFormat.channelCount <= 0 ||
+            inputAudioFormat.bytesPerFrame <= 0 ||
+            !ByteUtils.isSupportedEncoding(inputAudioFormat.encoding)
         ) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+            return AudioProcessor.AudioFormat.NOT_SET
         }
         return inputAudioFormat
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        val gainDB = gain
-        if (gainDB != 0.0f) {
-            val size = inputBuffer.remaining()
-            val buffer = replaceOutputBuffer(size)
-            val delta = 10.0.pow(gainDB / 20.0)
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
 
-            when (outputAudioFormat.encoding) {
-                C.ENCODING_PCM_16BIT -> {
-                    while (inputBuffer.hasRemaining()) {
-                        val sample = inputBuffer.short
-                        val scaled = (sample * delta).toInt()
-                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                            .toShort()
-                        buffer.putShort(scaled)
-                    }
-                }
-
-                C.ENCODING_PCM_24BIT -> {
-                    while (inputBuffer.hasRemaining()) {
-                        val sample = inputBuffer.getInt24()
-                        val scaled = (sample * delta).toInt()
-                            .coerceIn(ByteUtils.Int24_MIN_VALUE, ByteUtils.Int24_MAX_VALUE)
-                        buffer.putInt24(scaled)
-                    }
-                }
-
-                else -> { /* No-op */ }
-            }
-
-            inputBuffer.position(inputBuffer.limit())
-            buffer.flip()
-        } else {
-            val remaining = inputBuffer.remaining()
-            if (remaining > 0) {
-                replaceOutputBuffer(remaining).put(inputBuffer).flip()
-            }
+        val channelCount = inputAudioFormat.channelCount
+        val bytesPerFrame = inputAudioFormat.bytesPerFrame
+        val encoding = inputAudioFormat.encoding
+        if (channelCount <= 0 ||
+            bytesPerFrame <= 0 ||
+            !ByteUtils.isSupportedEncoding(encoding)
+        ) {
+            copyThrough(inputBuffer, remaining)
+            return
         }
+
+        val gainDB = gain
+        if (gainDB == 0f) {
+            copyThrough(inputBuffer, remaining)
+            return
+        }
+
+        val delta = 10.0.pow(gainDB / 20.0).toFloat()
+        if (!delta.isFinite()) {
+            copyThrough(inputBuffer, remaining)
+            return
+        }
+
+        val bytesPerSample = bytesPerFrame / channelCount
+        if (bytesPerSample <= 0) {
+            copyThrough(inputBuffer, remaining)
+            return
+        }
+
+        val sampleCount = remaining / bytesPerSample
+        val outputBuffer = replaceOutputBuffer(remaining)
+
+        repeat(sampleCount) {
+            val sample = ByteUtils.readSample(inputBuffer, encoding) * delta
+            ByteUtils.writeSample(outputBuffer, sample, encoding)
+        }
+
+        // Copy a trailing partial sample/frame, if any.
+        if (inputBuffer.hasRemaining()) {
+            outputBuffer.put(inputBuffer)
+        }
+        outputBuffer.flip()
+    }
+
+    private fun copyThrough(inputBuffer: ByteBuffer, remaining: Int) {
+        val outputBuffer = replaceOutputBuffer(remaining)
+        outputBuffer.put(inputBuffer)
+        outputBuffer.flip()
     }
 }
-
