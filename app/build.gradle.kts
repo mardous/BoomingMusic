@@ -198,6 +198,12 @@ android {
         abortOnError = true
         warning += listOf("ImpliedQuantity", "Instantiatable", "MissingQuantity", "MissingTranslation")
     }
+    testOptions {
+        unitTests {
+            // Allows android.util.Log and other framework stubs to return defaults in JVM tests.
+            isReturnDefaultValues = true
+        }
+    }
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
@@ -327,6 +333,8 @@ dependencies {
     implementation(libs.versioncompare)
     implementation(libs.commons.text)
     implementation(libs.juniversalchardet)
+
+    testImplementation(libs.junit)
 }
 
 fun getProperties(fileName: String): Properties? {
