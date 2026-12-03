@@ -71,11 +71,15 @@ class LrcLyricsParser : LyricsParser {
             val lineMatch = LINE_PATTERN.matchEntire(trimmed)
             if (lineMatch != null) {
                 val textContent = lineMatch.groupValues.getOrNull(2)?.trim().orEmpty()
-                if (textContent.isNotEmpty()) {
-                    builder.appendLine(textContent)
+                val plainText = stripActorPrefix(textContent)
+                if (plainText.isNotEmpty()) {
+                    builder.appendLine(plainText)
                 }
             } else {
-                builder.appendLine(trimmed)
+                val plainText = stripActorPrefix(trimmed)
+                if (plainText.isNotEmpty()) {
+                    builder.appendLine(plainText)
+                }
             }
         }
         val result = builder.toString().trim()
@@ -319,13 +323,18 @@ class LrcLyricsParser : LyricsParser {
      * Also handles background tags: `[bg:<00:13.00>ooh]`
      */
     private fun addChildren(entry: LrcNode, actor: LyricsActor?) {
-        check(!entry.text.isNullOrBlank())
+        val rawText = entry.text
+        check(!rawText.isNullOrBlank())
 
-        // Extract actor prefix if present (e.g., "M:", "F:", "V1:")
-        val matchResult = LINE_ACTOR_PATTERN.find(entry.text)
+        // Extract actor prefix if present (e.g., "M:", "F:", "V1:") and remove it
+        // from the text so it does not end up in the rendered content.
+        val matchResult = LINE_ACTOR_PATTERN.find(rawText)
+        if (matchResult != null) {
+            entry.text = matchResult.groupValues[2]
+        }
         entry.actor = actor ?: LyricsActor.getActorFromValue(matchResult?.groupValues?.get(1))
 
-        val text = matchResult?.groupValues?.get(2) ?: entry.text
+        val text = entry.text.orEmpty()
         // Extract words with their relative timestamps
         LINE_WORD_PATTERN.findAll(text).forEach { match ->
             entry.addChild(
@@ -346,6 +355,9 @@ class LrcLyricsParser : LyricsParser {
             }
         }
     }
+
+    private fun stripActorPrefix(text: String): String =
+        LINE_ACTOR_PATTERN.find(text)?.groupValues?.get(2) ?: text
 
     private fun parseTime(str: String): Long {
         val result = TIME_PATTERN.find(str)
@@ -375,7 +387,7 @@ class LrcLyricsParser : LyricsParser {
         private val TIME_PATTERN = Regex("(\\d+):(\\d{2}(?:\\.\\d+)?)")
         private val LINE_PATTERN = Regex("((?:\\[.*?])+)(.*?)(?:\\[bg:(.*?)])?$")
         private val LINE_TIME_PATTERN = Regex("\\[${TIME_PATTERN.pattern}]")
-        private val LINE_ACTOR_PATTERN = Regex("^([vV]\\d+|D|M|F)\\s*:\\s*(.*)")
+        private val LINE_ACTOR_PATTERN = Regex("^([vV]\\d+|[dDmMfF])\\s*:\\s*(.*)")
         private val LINE_WORD_PATTERN = Regex("<${TIME_PATTERN.pattern}>([^<]*)")
         private val BACKGROUND_ONLY_PATTERN = Regex("^\\[bg:(.*?)]\\s*$")
         private val ATTRIBUTE_PATTERN = Regex("\\[(offset|ti|ar|al|length|by|instrumental|type):(.+)]", RegexOption.IGNORE_CASE)

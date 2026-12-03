@@ -5,7 +5,7 @@ import com.mardous.booming.data.model.lyrics.SyncedLyrics
 
 data class LrcNode(
     val start: Long,
-    val text: String?,
+    var text: String?,
     var bgText: String?,
     var rawLine: String?,
     var actor: LyricsActor? = null
