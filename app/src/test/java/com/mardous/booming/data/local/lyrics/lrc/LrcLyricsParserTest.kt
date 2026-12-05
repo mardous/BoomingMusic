@@ -113,6 +113,31 @@ class LrcLyricsParserTest {
     }
 
     @Test
+    fun `background words without a singer prefix stay in the background`() {
+        val lrc = "[00:01.000]Hello [bg:<00:01.50>ooh]"
+
+        val line = parse(lrc).lines.single()
+
+        assertEquals("Hello", line.content.content)
+        assertEquals("ooh", line.content.backgroundContent)
+        assertTrue(line.content.hasBackgroundSyllables)
+        assertTrue(line.content.backgroundSyllables.all { it.isBackground })
+    }
+
+    @Test
+    fun `plain background text is kept without word timing`() {
+        val lrc = """
+            [00:01.000]Hello
+            [bg:ooh]
+        """.trimIndent()
+
+        val line = parse(lrc).lines.single()
+
+        assertEquals("Hello", line.content.content)
+        assertEquals("ooh", line.content.backgroundContent)
+    }
+
+    @Test
     fun `translation inherits the main actor and strips its own prefix`() {
         val lyrics = parse(
             """

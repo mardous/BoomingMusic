@@ -44,9 +44,10 @@ data class SyncedLyrics(
         val end: Long,
         val endIndex: Int,
         val duration: Long,
-        val actor: LyricsActor?
+        val actor: LyricsActor?,
+        val background: Boolean = false
     ) {
-        val isBackground = actor?.isBackground == true
+        val isBackground = background || actor?.isBackground == true
     }
 
     @Immutable
@@ -64,7 +65,7 @@ data class SyncedLyrics(
 
         val backgroundSyllables = syllables.filter { it.isBackground }
 
-        val hasBackgroundSyllables = backgroundSyllables.isNotEmpty() && !backgroundContent.isNullOrBlank()
+        val hasBackgroundSyllables = !backgroundContent.isNullOrBlank()
 
         fun getSyllables(background: Boolean) = if (background) backgroundSyllables else mainSyllables
 

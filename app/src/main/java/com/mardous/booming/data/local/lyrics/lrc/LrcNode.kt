@@ -8,25 +8,47 @@ data class LrcNode(
     var text: String?,
     var bgText: String?,
     var rawLine: String?,
-    var actor: LyricsActor? = null
+    var actor: LyricsActor? = null,
+    var background: Boolean = false
 ) {
 
     private val children = mutableListOf<LrcNode>()
     var end: Long = INVALID_DURATION
 
-    fun addChild(start: Long, end: Long = INVALID_DURATION, text: String?, actor: LyricsActor?): Boolean {
+    fun addChild(
+        start: Long,
+        end: Long = INVALID_DURATION,
+        text: String?,
+        actor: LyricsActor?,
+        background: Boolean = false
+    ): Boolean {
         if (start > INVALID_DURATION) {
             val node = LrcNode(
                 start = start,
                 text = text,
                 bgText = null,
                 rawLine = null,
-                actor = actor
+                actor = actor,
+                background = background || actor?.isBackground == true
             )
             node.end = end
             return children.add(node)
         }
         return false
+    }
+
+    /**
+     * Closes the last added word with [end] when it has no explicit end yet and
+     * appends [trailingText] (usually the whitespace before the next timestamp).
+     */
+    fun endLastChild(end: Long, trailingText: String = "") {
+        val last = children.lastOrNull() ?: return
+        if (last.end == INVALID_DURATION && end >= last.start) {
+            last.end = end
+        }
+        if (trailingText.isNotEmpty()) {
+            last.text = (last.text ?: "") + trailingText
+        }
     }
 
     private fun toWord(startIndex: Int, trimEnd: Boolean = false): SyncedLyrics.Word {
@@ -39,7 +61,8 @@ data class LrcNode(
             end = end,
             endIndex = startIndex + (wordText.length - 1),
             duration = (end - start),
-            actor = actor
+            actor = actor,
+            background = background
         )
     }
 
@@ -83,9 +106,15 @@ data class LrcNode(
             }
         }
 
+        val mainWords = words.filterNot { it.isBackground }
+        val mainContent = if (mainWords.isEmpty()) {
+            // Only background words are timed: keep the plain main text.
+            WORD_TIMESTAMP_PATTERN.replace(text.orEmpty(), "").trim()
+        } else {
+            mainWords.joinToString(separator = "") { it.content }.trim()
+        }
         return SyncedLyrics.TextContent(
-            content = words.filterNot { it.isBackground }
-                .joinToString(separator = "") { it.content }.trim(),
+            content = mainContent,
             backgroundContent = words.filter { it.isBackground }
                 .joinToString(separator = "") { it.content }.trim(),
             rawContent = rawLine.orEmpty(),
@@ -95,7 +124,7 @@ data class LrcNode(
 
     private fun getLineSyncedTextContent() = SyncedLyrics.TextContent(
         content = text.orEmpty(),
-        backgroundContent = null,
+        backgroundContent = bgText?.takeIf { it.isNotBlank() },
         rawContent = rawLine.orEmpty(),
         syllables = emptyList()
     )
@@ -117,5 +146,8 @@ data class LrcNode(
 
     companion object {
         const val INVALID_DURATION = -1L
+
+        private val WORD_TIMESTAMP_PATTERN =
+            Regex("<\\d{1,3}:\\d{1,2}(?:[.:]\\d{1,3})?>")
     }
 }

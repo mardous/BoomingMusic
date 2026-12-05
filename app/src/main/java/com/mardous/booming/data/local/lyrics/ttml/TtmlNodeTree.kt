@@ -493,7 +493,8 @@ internal class TtmlNodeTree {
                         end = word.end,
                         endIndex = endIndex,
                         duration = word.dur,
-                        actor = actor?.asBackground(word.background)
+                        actor = actor?.asBackground(word.background),
+                        background = word.background
                     )
                 )
             }
