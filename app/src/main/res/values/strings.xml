@@ -661,6 +661,7 @@
     <string name="saf_access_required_message">Booming Music requires permission to access these files. Please select the root folder where your music files are stored.</string>
     <string name="saf_show_files_button">Show files</string>
     <string name="saf_error_uri">Can\'t get SAF URI</string>
+    <string name="storage_access_invalid_folder">This folder can\'t be used. Select a folder on your device\'s storage.</string>
     <string name="saf_write_failed">File write failed: %s</string>
     <string name="saf_delete_failed">File delete failed: %s</string>
 

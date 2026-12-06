@@ -17,16 +17,12 @@
 
 package com.mardous.booming.ui.screen.backup
 
-import android.content.ContentResolver
-import android.content.Intent
-import android.content.SharedPreferences
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.util.Log
-import androidx.core.content.edit
-import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mardous.booming.core.storage.GrantResult
+import com.mardous.booming.core.storage.StorageAccessManager
 import com.mardous.booming.data.local.backup.BackupContent
 import com.mardous.booming.data.local.backup.BackupFile
 import com.mardous.booming.data.local.backup.BackupFileWithMetadata
@@ -51,9 +47,8 @@ sealed interface BackupsState {
 }
 
 class BackupViewModel(
-    private val contentResolver: ContentResolver,
-    private val preferences: SharedPreferences,
-    private val backupManager: BackupManager
+    private val backupManager: BackupManager,
+    private val storageAccessManager: StorageAccessManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<BackupsState>(BackupsState.Loading)
@@ -82,34 +77,17 @@ class BackupViewModel(
             .launchIn(viewModelScope)
     }
 
-    private fun getBackupDirectory(): Uri {
-        var backupDirectory = preferences.getString("backup_directory", null)
-            ?.toUri() ?: Uri.EMPTY
-        if (backupDirectory != Uri.EMPTY) {
-            val hasUriPermissions = contentResolver.persistedUriPermissions.any {
-                it.uri == backupDirectory  && it.isWritePermission
-            }
-            if (!hasUriPermissions) {
-                backupDirectory = Uri.EMPTY
-                preferences.edit { remove("backup_directory") }
-            }
-        }
-        return backupDirectory
-    }
+    private fun getBackupDirectory(): Uri =
+        storageAccessManager.backupGrant()?.uri ?: Uri.EMPTY
+
+    fun pickerContract() = storageAccessManager.pickerContract()
 
     fun setBackupDirectory(uri: Uri?) {
-        if (uri != null && uri != backupDirectory.value) {
-            try {
-                if (DocumentsContract.isTreeUri(uri)) {
-                    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    contentResolver.takePersistableUriPermission(uri, flags)
-                    preferences.edit { putString("backup_directory", uri.toString()) }
-                }
-                _backupDirectory.value = uri
-            } catch (e: Exception) {
-                Log.e("BackupViewModel", "setBackupDirectory: ${e.message}", e)
-            }
+        if (uri == null || uri == backupDirectory.value) return
+        when (val result = storageAccessManager.setBackupGrant(uri)) {
+            is GrantResult.Added -> _backupDirectory.value = result.grant.uri
+            is GrantResult.AlreadyGranted -> _backupDirectory.value = result.grant.uri
+            else -> Log.e("BackupViewModel", "setBackupDirectory: $result")
         }
     }
 

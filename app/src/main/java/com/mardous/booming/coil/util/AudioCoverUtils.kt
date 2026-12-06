@@ -16,8 +16,10 @@
  */
 package com.mardous.booming.coil.util
 
+import android.os.Build
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
 import java.io.File
-import java.io.IOException
 import java.io.InputStream
 
 object AudioCoverUtils {
@@ -35,17 +37,29 @@ object AudioCoverUtils {
         "folder.jpeg"
     )
 
-    @Throws(IOException::class)
-    fun fallback(path: String, useFolderImage: Boolean): InputStream? {
-        if (useFolderImage) {
-            val parent = File(path).getParentFile()
-            for (fallback in FALLBACKS) {
-                val cover = File(parent, fallback)
-                if (cover.isFile) {
-                    return cover.inputStream()
-                }
+    fun fallback(
+        storageAccessManager: StorageAccessManager,
+        path: String,
+        useFolderImage: Boolean
+    ): InputStream? {
+        if (!useFolderImage) return null
+
+        val parent = File(path).parent ?: return null
+
+        // Direct file access is still the fastest path before Android 13 and for
+        // app-private directories.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) for (fallback in FALLBACKS) {
+            val cover = File(parent, fallback)
+            if (cover.isFile) {
+                runCatching { cover.inputStream() }.getOrNull()?.let { return it }
             }
         }
-        return null
+
+        // Android 13+: read the folder image through the granted tree.
+        val directory = storageAccessManager.documentFor(parent, StoragePurpose.COVERS)
+            ?: return null
+        val cover = storageAccessManager.findChild(directory, FALLBACKS.asList())
+            ?: return null
+        return storageAccessManager.openInputStream(cover)
     }
 }

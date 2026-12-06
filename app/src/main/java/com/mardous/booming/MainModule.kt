@@ -24,6 +24,7 @@ import com.mardous.booming.coil.CustomPlaylistImageManager
 import com.mardous.booming.core.BoomingDatabase
 import com.mardous.booming.core.MediaEventBus
 import com.mardous.booming.core.audio.AudioOutputObserver
+import com.mardous.booming.core.storage.StorageAccessManager
 import com.mardous.booming.data.local.EditTarget
 import com.mardous.booming.data.local.MediaStoreWriter
 import com.mardous.booming.data.local.backup.BackupManager
@@ -128,6 +129,12 @@ private val mainModule = module {
     }
     single {
         MediaStoreWriter(contentResolver = get())
+    }
+    single {
+        StorageAccessManager(
+            context = androidContext(),
+            preferences = get()
+        )
     }
     single {
         CustomArtistImageManager(context = androidContext())
@@ -374,7 +381,7 @@ private val viewModule = module {
     }
 
     viewModel {
-        BackupViewModel(contentResolver = get(), preferences = get(), backupManager = get())
+        BackupViewModel(backupManager = get(), storageAccessManager = get())
     }
 
     viewModel {

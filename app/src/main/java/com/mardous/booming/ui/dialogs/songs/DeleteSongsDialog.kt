@@ -35,12 +35,20 @@ import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.mardous.booming.R
+import com.mardous.booming.core.storage.GrantResult
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
+import com.mardous.booming.core.storage.isGranted
 import com.mardous.booming.data.model.Song
 import com.mardous.booming.databinding.DialogDeleteSongsBinding
-import com.mardous.booming.extensions.*
-import com.mardous.booming.extensions.files.isSAFAccessGranted
-import com.mardous.booming.extensions.files.isSAFRequiredForSongs
-import com.mardous.booming.ui.dialogs.SAFDialog
+import com.mardous.booming.extensions.EXTRA_SONGS
+import com.mardous.booming.extensions.create
+import com.mardous.booming.extensions.hasR
+import com.mardous.booming.extensions.requestContext
+import com.mardous.booming.extensions.requireAlertDialog
+import com.mardous.booming.extensions.showToast
+import com.mardous.booming.extensions.withArgs
+import com.mardous.booming.ui.dialogs.StorageAccessDialog
 import com.mardous.booming.ui.screen.library.LibraryViewModel
 import com.mardous.booming.util.MusicUtil
 import com.mardous.booming.util.Preferences
@@ -48,12 +56,15 @@ import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 
 /**
  * @author Christians M. A. (mardous)
  */
-class DeleteSongsDialog : DialogFragment(), SAFDialog.SAFResultListener {
+class DeleteSongsDialog : DialogFragment(), KoinComponent, StorageAccessDialog.Listener {
 
+    private val storageAccessManager: StorageAccessManager by inject()
     private val libraryViewModel: LibraryViewModel by activityViewModel()
 
     private lateinit var songs: MutableList<Song>
@@ -61,8 +72,8 @@ class DeleteSongsDialog : DialogFragment(), SAFDialog.SAFResultListener {
     private var binding: DialogDeleteSongsBinding? = null
     private var songsToDelete: List<Song>? = null
 
-    override fun onSAFResult(treeUri: Uri?) {
-        if (treeUri != null) {
+    override fun onStorageAccessResult(result: GrantResult?) {
+        if (result.isGranted) {
             onDeleteSongs(songsToDelete)
         }
     }
@@ -134,14 +145,12 @@ class DeleteSongsDialog : DialogFragment(), SAFDialog.SAFResultListener {
 
     private fun onStartDeletion(songsToDelete: List<Song>) {
         this.songsToDelete = ArrayList(songsToDelete)
-        if (!songsToDelete.isSAFRequiredForSongs()) {
+        if (songsToDelete.none { storageAccessManager.requiresSaf(it.data) } ||
+            storageAccessManager.hasGrant(StoragePurpose.TAGS)
+        ) {
             onDeleteSongs(songsToDelete)
         } else {
-            if (requireContext().isSAFAccessGranted()) {
-                onDeleteSongs(songsToDelete)
-            } else {
-                SAFDialog.show(this)
-            }
+            StorageAccessDialog.show(this, StoragePurpose.TAGS)
         }
     }
 

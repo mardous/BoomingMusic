@@ -21,19 +21,23 @@ import android.content.Context
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import androidx.core.net.toUri
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
 import com.mardous.booming.data.local.ReplayGainTagExtractor
 import com.mardous.booming.data.model.Song
 import com.mardous.booming.data.repository.Repository
-import com.mardous.booming.extensions.files.deleteUsingSAF
 import com.mardous.booming.extensions.hasQ
 import com.mardous.booming.extensions.onUI
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
+import org.koin.core.component.inject
 
 typealias ProgressCallback = (song: Song, progress: Int, total: Int) -> Unit
 typealias CompletionCallback = (deleted: Int) -> Unit
 
 object MusicUtil : KoinComponent {
+
+    private val storageAccessManager: StorageAccessManager by inject()
 
     suspend fun deleteTracks(
         context: Context,
@@ -105,7 +109,10 @@ object MusicUtil : KoinComponent {
                         if (!hasQ()) {
                             cursor.moveToFirst()
                             while (!cursor.isAfterLast) {
-                                context.deleteUsingSAF(cursor.getString(1))
+                                storageAccessManager.delete(
+                                    cursor.getString(1),
+                                    StoragePurpose.TAGS
+                                )
                                 cursor.moveToNext()
                             }
                         }

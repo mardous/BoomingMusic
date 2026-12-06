@@ -145,7 +145,8 @@ class App : Application(), SingletonImageLoader.Factory {
                 add(
                     AudioCoverFetcher.Factory(
                         preferences = get(),
-                        repository = get()
+                        repository = get(),
+                        storageAccessManager = get()
                     )
                 )
 

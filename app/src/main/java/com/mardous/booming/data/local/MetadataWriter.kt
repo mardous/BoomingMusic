@@ -10,6 +10,8 @@ import android.os.Parcelable
 import android.util.Log
 import com.kyant.taglib.Picture
 import com.kyant.taglib.TagLib
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
 import com.mardous.booming.data.model.Album
 import com.mardous.booming.data.model.Artist
 import com.mardous.booming.data.model.Song
@@ -30,6 +32,7 @@ import kotlin.coroutines.resume
 class MetadataWriter : KoinComponent {
 
     private val contentResolver: ContentResolver by inject()
+    private val storageAccessManager: StorageAccessManager by inject()
     private val lock = Any()
 
     private var properties = mapOf<String, String?>()
@@ -56,7 +59,14 @@ class MetadataWriter : KoinComponent {
         val pictureThumbFile = createPictureThumbFile(picture)
         for (content in target.contents) {
             val result = runCatching {
-                contentResolver.openFileDescriptor(content.uri, "rw")?.use { fd ->
+                val descriptor = runCatching {
+                    contentResolver.openFileDescriptor(content.uri, "rw")
+                }.getOrNull() ?: storageAccessManager.openFileDescriptor(
+                    path = content.path,
+                    purpose = StoragePurpose.TAGS,
+                    mode = "rw"
+                )
+                descriptor?.use { fd ->
                     WriteResultInternal(
                         content = content,
                         pictureResult = writePicture(picture, fd),

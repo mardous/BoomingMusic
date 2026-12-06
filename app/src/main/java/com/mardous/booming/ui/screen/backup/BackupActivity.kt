@@ -25,7 +25,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -158,7 +157,7 @@ class BackupActivity : AbsThemeActivity() {
         var backupToDelete by remember { mutableStateOf<BackupFile?>(null) }
         var backupToRestore by remember { mutableStateOf<BackupFileWithMetadata?>(null) }
 
-        val folderPickerLauncher = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        val folderPickerLauncher = rememberLauncherForActivityResult(viewModel.pickerContract()) { uri ->
             viewModel.setBackupDirectory(uri)
         }
 

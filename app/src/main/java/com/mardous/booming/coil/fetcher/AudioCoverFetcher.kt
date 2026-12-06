@@ -12,6 +12,7 @@ import coil3.request.Options
 import com.kyant.taglib.TagLib
 import com.mardous.booming.coil.model.AudioCover
 import com.mardous.booming.coil.util.AudioCoverUtils
+import com.mardous.booming.core.storage.StorageAccessManager
 import com.mardous.booming.data.model.network.NetworkFeature
 import com.mardous.booming.data.repository.Repository
 import com.mardous.booming.extensions.media.asAlbumCoverUri
@@ -27,6 +28,7 @@ class AudioCoverFetcher(
     private val loader: ImageLoader,
     private val options: Options,
     private val repository: Repository,
+    private val storageAccessManager: StorageAccessManager,
     private val cover: AudioCover,
     private val imageSize: String
 ) : Fetcher {
@@ -36,7 +38,7 @@ class AudioCoverFetcher(
     override suspend fun fetch(): FetchResult? {
         val stream = try {
             if (cover.isIgnoreMediaStore) {
-                AudioCoverUtils.fallback(cover.path, cover.isUseFolderArt)
+                AudioCoverUtils.fallback(storageAccessManager, cover.path, cover.isUseFolderArt)
                     ?: contentResolver.openFileDescriptor(cover.uri, "r")?.use { fd ->
                         TagLib.getFrontCover(fd.dup().detachFd())?.data?.inputStream()
                     }
@@ -79,7 +81,8 @@ class AudioCoverFetcher(
 
     class Factory(
         private val preferences: SharedPreferences,
-        private val repository: Repository
+        private val repository: Repository,
+        private val storageAccessManager: StorageAccessManager
     ) : Fetcher.Factory<AudioCover> {
         override fun create(
             data: AudioCover,
@@ -90,6 +93,7 @@ class AudioCoverFetcher(
                 loader = imageLoader,
                 options = options,
                 repository = repository,
+                storageAccessManager = storageAccessManager,
                 cover = data,
                 imageSize = preferences.requireString(PREFERRED_IMAGE_SIZE, ImageSize.MEDIUM)
             )
