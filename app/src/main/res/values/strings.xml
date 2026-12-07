@@ -170,7 +170,7 @@
     <string name="music_folders_remove">Remove folder</string>
     <string name="music_folder_added">Music folder added.</string>
     <string name="music_folder_removed">Music folder removed.</string>
-    <string name="folder_art_access_required">Folder artwork needs access to your music folders. Add at least one folder to continue.</string>
+    <string name="folder_art_access_required">Allow access to your music folders to load folder artwork. Add at least one to continue.</string>
     <string name="music_folders_summary_empty">No folders selected.</string>
     <string name="initial_configuration_title">Initial Configuration</string>
     <string name="initial_configuration_subtitle">Customize Booming Music to your liking before you start.</string>
