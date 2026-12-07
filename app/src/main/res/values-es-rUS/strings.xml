@@ -1046,4 +1046,10 @@
     <string name="permission_notifications_summary">Este permiso permite que Booming Music muestre los controles de reproducción en el panel de notificaciones y en la pantalla de bloqueo.</string>
     <string name="detect_instrumental_tracks_title">Detectar pistas instrumentales por título</string>
     <string name="detect_instrumental_tracks_summary">Identificar automáticamente las pistas instrumentales basándose en su título.</string>
+    <string name="music_folders_onboard_title">Tus carpetas de música</string>
+    <string name="music_folders_onboard_description">Selecciona tus carpetas de música para que Booming Music pueda leer las carátulas y mejorar la edición de etiquetas. El contenido de la biblioteca no se limitará a esta selección.</string>
+    <string name="music_folders_add">Añadir carpeta</string>
+    <string name="music_folders_remove">Remover carpeta</string>
+    <string name="music_folder_added">Carpeta de música añadida.</string>
+    <string name="music_folder_removed">Carpeta de música removida.</string>
 </resources>
