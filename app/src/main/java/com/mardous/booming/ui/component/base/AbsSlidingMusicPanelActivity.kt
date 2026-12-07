@@ -17,15 +17,11 @@
 
 package com.mardous.booming.ui.component.base
 
-import android.Manifest.permission.READ_MEDIA_IMAGES
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.view.GestureDetector
 import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
@@ -63,6 +59,9 @@ import com.mardous.booming.core.model.CategoryInfo
 import com.mardous.booming.core.model.LibraryMargin
 import com.mardous.booming.core.model.action.QueueClearingBehavior
 import com.mardous.booming.core.model.theme.NowPlayingScreen
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
+import com.mardous.booming.core.storage.isGranted
 import com.mardous.booming.data.model.search.SearchQuery
 import com.mardous.booming.databinding.SlidingMusicPanelLayoutBinding
 import com.mardous.booming.extensions.EXTRA_IS_PERMISSION_REQUEST
@@ -71,7 +70,6 @@ import com.mardous.booming.extensions.currentFragment
 import com.mardous.booming.extensions.dip
 import com.mardous.booming.extensions.getBottomInsets
 import com.mardous.booming.extensions.hideSoftKeyboard
-import com.mardous.booming.extensions.hasT
 import com.mardous.booming.extensions.isLandscape
 import com.mardous.booming.extensions.launchAndRepeatWithViewLifecycle
 import com.mardous.booming.extensions.resources.darkenColor
@@ -79,6 +77,7 @@ import com.mardous.booming.extensions.resources.hide
 import com.mardous.booming.extensions.resources.isColorLight
 import com.mardous.booming.extensions.resources.peekHeightAnimate
 import com.mardous.booming.extensions.resources.show
+import com.mardous.booming.extensions.showToast
 import com.mardous.booming.extensions.whichFragment
 import com.mardous.booming.ui.IBackConsumer
 import com.mardous.booming.ui.screen.library.LibraryViewModel
@@ -110,6 +109,7 @@ import com.mardous.booming.util.SQUIGGLY_SEEK_BAR
 import com.mardous.booming.util.SWIPE_DOWN_TO_DISMISS
 import com.mardous.booming.util.TAB_TITLES_MODE
 import com.mardous.booming.util.USE_FOLDER_ART
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
@@ -125,6 +125,23 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
     protected val libraryViewModel: LibraryViewModel by viewModel()
     protected val playerViewModel: PlayerViewModel by viewModel()
     protected val lyricsViewModel: LyricsViewModel by viewModel()
+
+    private val storageAccessManager: StorageAccessManager by inject()
+
+    private val musicFolderPicker =
+        registerForActivityResult(storageAccessManager.pickerContract()) { uri ->
+            if (uri != null) {
+                val covers = storageAccessManager.addGrant(uri, StoragePurpose.COVERS)
+                val tags = if (covers.isGranted) {
+                    storageAccessManager.addGrant(uri, StoragePurpose.TAGS)
+                } else {
+                    null
+                }
+                if (!covers.isGranted || tags?.isGranted == false) {
+                    showToast(R.string.storage_access_invalid_folder)
+                }
+            }
+        }
 
     private lateinit var bottomSheetBehavior: BottomSheetBehavior<FrameLayout>
     private lateinit var nowPlayingScreen: NowPlayingScreen
@@ -196,6 +213,9 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
         setupNavigationView()
         setupSlidingUpPanel()
         setupBottomSheet()
+        if (!isFinishing) {
+            maybePromptForMusicFolders()
+        }
 
         launchAndRepeatWithViewLifecycle {
             playerViewModel.colorSchemeFlow.collect { scheme ->
@@ -608,22 +628,36 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
             }
 
             USE_FOLDER_ART -> {
-                if (preferences.getBoolean(key, false)) {
-                    if (hasT() && checkSelfPermission(READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED) {
-                        MaterialAlertDialogBuilder(this)
-                            .setMessage(R.string.permission_read_images_denied)
-                            .setPositiveButton(R.string.action_grant) { _, _ ->
-                                startActivity(
-                                    Intent()
-                                        .setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                        .setData(Uri.fromParts("package", packageName, null))
-                                )
-                            }
-                            .show()
-                    }
+                if (preferences.getBoolean(key, false) &&
+                    !storageAccessManager.hasGrant(StoragePurpose.COVERS)
+                ) {
+                    showMusicFoldersPrompt()
                 }
             }
         }
+    }
+
+    private fun maybePromptForMusicFolders() {
+        if (!Preferences.isUseFolderArt ||
+            storageAccessManager.hasGrant(StoragePurpose.COVERS) ||
+            Preferences.folderArtPromptShown
+        ) {
+            return
+        }
+
+        Preferences.folderArtPromptShown = true
+        showMusicFoldersPrompt()
+    }
+
+    private fun showMusicFoldersPrompt() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.music_folders_title)
+            .setMessage(R.string.folder_art_access_required)
+            .setPositiveButton(R.string.music_folders_add) { _, _ ->
+                musicFolderPicker.launch(null)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun chooseFragmentForTheme() {

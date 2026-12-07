@@ -163,6 +163,15 @@
     <string name="granted">Granted</string>
     <string name="welcome_to_x">Welcome to %s</string>
     <string name="permissions_subtitle">Grant access to your music files and nearby devices to get the best playback experience.</string>
+    <string name="music_folders_onboard_title">Your music folders</string>
+    <string name="music_folders_onboard_description">Select your music folders so Booming Music can load album art and improve tag editing.
+        Your library contents won’t be limited to these folders.</string>
+    <string name="music_folders_add">Add folder</string>
+    <string name="music_folders_remove">Remove folder</string>
+    <string name="music_folder_added">Music folder added.</string>
+    <string name="music_folder_removed">Music folder removed.</string>
+    <string name="folder_art_access_required">Folder artwork needs access to your music folders. Add at least one folder to continue.</string>
+    <string name="music_folders_summary_empty">No folders selected.</string>
     <string name="initial_configuration_title">Initial Configuration</string>
     <string name="initial_configuration_subtitle">Customize Booming Music to your liking before you start.</string>
     <string name="initial_configuration_note">You can always change these settings later.</string>
@@ -896,6 +905,8 @@
     <string name="ignore_media_store_album_covers_summary">This may help to increase images quality but require more memory.</string>
     <string name="use_folder_album_cover_title">Use folder images</string>
     <string name="use_folder_album_cover_summary">If the audio file does not contain an embedded cover. Images might take a bit more of time to load.</string>
+    <string name="music_folders_title">Music folders</string>
+    <string name="music_folders_summary">Manage the music folders that Booming Music has access to.</string>
 
     <!-- Library preferences -->
     <string name="ignore_articles_when_sorting_title">Ignore articles when sorting</string>

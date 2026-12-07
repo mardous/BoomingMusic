@@ -449,6 +449,14 @@ object Preferences : KoinComponent {
         get() = preferences.getBoolean(SWIPE_ANYWHERE, false)
         set(value) = preferences.edit { putBoolean(SWIPE_ANYWHERE, value) }
 
+    var isUseFolderArt: Boolean
+        get() = preferences.getBoolean(USE_FOLDER_ART, false)
+        set(value) = preferences.edit { putBoolean(USE_FOLDER_ART, value) }
+
+    var folderArtPromptShown: Boolean
+        get() = preferences.getBoolean(FOLDER_ART_PROMPT_SHOWN, false)
+        set(value) = preferences.edit { putBoolean(FOLDER_ART_PROMPT_SHOWN, value) }
+
     var isSwipeUpQueue: Boolean
         get() = preferences.getBoolean(SWIPE_UP_QUEUE, false)
         set(value) = preferences.edit { putBoolean(SWIPE_UP_QUEUE, value) }
@@ -603,6 +611,8 @@ const val PAUSE_ON_ZERO_VOLUME = "pause_on_zero_volume"
 const val MP3_INDEX_SEEKING = "mp3_index_seeking"
 const val IGNORE_MEDIA_STORE = "ignore_media_store"
 const val USE_FOLDER_ART = "use_folder_art"
+const val MUSIC_FOLDERS = "music_folders"
+const val FOLDER_ART_PROMPT_SHOWN = "folder_art_prompt_shown"
 const val PREFERRED_IMAGE_SIZE = "preferred_image_size"
 const val ONLY_ALBUM_ARTISTS = "only_album_artists"
 const val TRASH_MUSIC_FILES = "trash_music_files"

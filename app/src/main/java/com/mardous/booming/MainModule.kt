@@ -385,7 +385,7 @@ private val viewModule = module {
     }
 
     viewModel {
-        OnboardViewModel(backupManager = get())
+        OnboardViewModel(backupManager = get(), storageAccessManager = get())
     }
 }
 

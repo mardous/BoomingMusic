@@ -90,6 +90,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -123,9 +124,12 @@ import androidx.preference.PreferenceManager
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.mardous.booming.R
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
+import com.mardous.booming.core.storage.TreeGrant
+import com.mardous.booming.core.storage.isGranted
 import com.mardous.booming.data.model.network.NetworkFeature
 import com.mardous.booming.extensions.MIME_TYPE_APPLICATION
-import com.mardous.booming.extensions.getImagesPermission
 import com.mardous.booming.extensions.getNearbyDevicesPermissions
 import com.mardous.booming.extensions.getNotificationsPermission
 import com.mardous.booming.extensions.getStoragePermissions
@@ -145,6 +149,8 @@ import com.mardous.booming.util.GeneralTheme
 import com.mardous.booming.util.LANGUAGE_NAME
 import com.mardous.booming.util.MATERIAL_YOU
 import com.mardous.booming.util.Preferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import kotlin.math.roundToInt
 
@@ -153,6 +159,7 @@ private const val PLACEHOLDER = "%s"
 enum class OnboardStep {
     WELCOME,
     PERMISSIONS,
+    MUSIC_FOLDERS,
     CONFIGURATION
 }
 
@@ -177,7 +184,10 @@ fun OnboardScreen(
 
     BackHandler {
         when (currentStep) {
-            OnboardStep.CONFIGURATION -> goToStep(OnboardStep.PERMISSIONS, onBackToExit)
+            OnboardStep.CONFIGURATION -> goToStep(OnboardStep.MUSIC_FOLDERS) {
+                goToStep(OnboardStep.PERMISSIONS, onBackToExit)
+            }
+            OnboardStep.MUSIC_FOLDERS -> goToStep(OnboardStep.PERMISSIONS, onBackToExit)
             OnboardStep.PERMISSIONS -> goToStep(OnboardStep.WELCOME, onBackToExit)
             OnboardStep.WELCOME -> onBackToExit()
         }
@@ -214,15 +224,27 @@ fun OnboardScreen(
                     OnboardStep.PERMISSIONS -> {
                         PermissionsStepContent(
                             canGoBack = availableSteps.any { it < OnboardStep.PERMISSIONS },
-                            onNextClick = { goToStep(OnboardStep.CONFIGURATION) },
+                            onNextClick = { goToStep(OnboardStep.MUSIC_FOLDERS) },
                             onBackClick = { goToStep(OnboardStep.WELCOME, onBackToExit) }
+                        )
+                    }
+
+                    OnboardStep.MUSIC_FOLDERS -> {
+                        MusicFoldersStepContent(
+                            canGoBack = availableSteps.any { it < OnboardStep.MUSIC_FOLDERS },
+                            onNextClick = { goToStep(OnboardStep.CONFIGURATION) },
+                            onBackClick = { goToStep(OnboardStep.PERMISSIONS, onBackToExit) }
                         )
                     }
 
                     OnboardStep.CONFIGURATION -> {
                         ConfigurationStepContent(
                             onFinish = onFinish,
-                            onBackClick = { goToStep(OnboardStep.PERMISSIONS, onBackToExit) },
+                            onBackClick = {
+                                goToStep(OnboardStep.MUSIC_FOLDERS) {
+                                    goToStep(OnboardStep.PERMISSIONS, onBackToExit)
+                                }
+                            },
                             onRestartRequired = onRestartRequired
                         )
                     }
@@ -419,12 +441,6 @@ private fun PermissionsStepContent(
             title = R.string.permission_bluetooth_title,
             description = R.string.permission_bluetooth_description,
             icon = R.drawable.ic_bluetooth_connected_24dp
-        ),
-        permissionItem(
-            permissions = getImagesPermission().toList(),
-            title = R.string.permission_read_images_title,
-            description = R.string.permission_read_images_summary,
-            icon = R.drawable.ic_image_24dp
         )
     )
 
@@ -538,6 +554,109 @@ private data class PermissionItemData(
     val isDeniedForever: Boolean,
     val onRequest: () -> Unit
 )
+
+@Composable
+private fun MusicFoldersStepContent(
+    canGoBack: Boolean,
+    onNextClick: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: OnboardViewModel = koinViewModel()
+) {
+    val context = LocalContext.current
+    val storageAccessManager = viewModel.storageAccessManager
+    val grants by storageAccessManager.grants.collectAsStateWithLifecycle()
+    val musicGrants = remember(grants) {
+        grants.filter {
+            StoragePurpose.COVERS in it.purposes || StoragePurpose.TAGS in it.purposes
+        }
+    }
+    val pickerContract = remember(storageAccessManager) {
+        storageAccessManager.pickerContract()
+    }
+    val picker = rememberLauncherForActivityResult(pickerContract) { uri ->
+        if (uri != null) {
+            val covers = storageAccessManager.addGrant(uri, StoragePurpose.COVERS)
+            val tags = if (covers.isGranted) {
+                storageAccessManager.addGrant(uri, StoragePurpose.TAGS)
+            } else {
+                null
+            }
+            if (!covers.isGranted || tags?.isGranted == false) {
+                context.showToast(R.string.storage_access_invalid_folder)
+            }
+        }
+    }
+
+    OnboardSurface(
+        onBackClick = onBackClick,
+        onContinueClick = onNextClick,
+        canGoBack = canGoBack,
+        title = stringResource(R.string.music_folders_onboard_title),
+        description = stringResource(R.string.music_folders_onboard_description),
+        modifier = modifier
+    ) {
+        if (musicGrants.isNotEmpty()) {
+            itemsIndexed(
+                items = musicGrants,
+                key = { _, grant -> grant.uri.toString() }
+            ) { index, grant ->
+                MusicFolderRow(
+                    grant = grant,
+                    storageAccessManager = storageAccessManager,
+                    shapes = ListItemDefaults.segmentedShapes(index, musicGrants.size + 1),
+                    onRemove = {
+                        storageAccessManager.removeGrant(grant.uri, StoragePurpose.COVERS, StoragePurpose.TAGS)
+                    }
+                )
+            }
+        }
+
+        item {
+            OnboardPreference(
+                title = stringResource(R.string.music_folders_add),
+                shapes = ListItemDefaults.segmentedShapes(musicGrants.size, musicGrants.size + 1),
+                onClick = { picker.launch(null) },
+                leadingIcon = painterResource(R.drawable.ic_add_24dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicFolderRow(
+    grant: TreeGrant,
+    storageAccessManager: StorageAccessManager,
+    shapes: ListItemShapes,
+    onRemove: () -> Unit
+) {
+    val fallbackName = remember(grant) {
+        grant.relativePath.substringAfterLast('/').ifEmpty { grant.volumeId }
+    }
+    val displayName by produceState(initialValue = fallbackName, key1 = grant) {
+        value = withContext(Dispatchers.IO) {
+            storageAccessManager.displayName(grant)
+        }
+    }
+
+    OnboardPreference(
+        title = displayName,
+        summary = grant.relativePath.takeIf {
+            it.isNotEmpty() && !it.equals(displayName, ignoreCase = true)
+        },
+        shapes = shapes,
+        leadingIcon = painterResource(R.drawable.ic_folder_24dp),
+        trailingContent = {
+            IconButton(onClick = onRemove) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close_24dp),
+                    contentDescription = stringResource(R.string.music_folders_remove),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    )
+}
 
 @Composable
 private fun ConfigurationStepContent(

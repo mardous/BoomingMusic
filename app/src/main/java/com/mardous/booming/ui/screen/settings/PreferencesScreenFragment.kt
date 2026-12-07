@@ -39,9 +39,14 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import coil3.SingletonImageLoader
 import com.google.android.material.color.DynamicColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.mardous.booming.BuildConfig
 import com.mardous.booming.R
 import com.mardous.booming.core.model.lyrics.LyricsViewSettings
+import com.mardous.booming.core.storage.StorageAccessManager
+import com.mardous.booming.core.storage.StoragePurpose
+import com.mardous.booming.core.storage.TreeGrant
+import com.mardous.booming.core.storage.isGranted
 import com.mardous.booming.data.local.room.InclExclDao
 import com.mardous.booming.data.model.network.ScrobblingService
 import com.mardous.booming.extensions.hasR
@@ -89,6 +94,7 @@ import com.mardous.booming.util.LASTFM_LOGIN
 import com.mardous.booming.util.LIBRARY_CATEGORIES
 import com.mardous.booming.util.LISTENBRAINZ_LOGIN
 import com.mardous.booming.util.MATERIAL_YOU
+import com.mardous.booming.util.MUSIC_FOLDERS
 import com.mardous.booming.util.NOW_PLAYING_EXTRA_INFO
 import com.mardous.booming.util.NOW_PLAYING_SCREEN
 import com.mardous.booming.util.ON_CLEAR_QUEUE_ACTION
@@ -101,6 +107,7 @@ import com.mardous.booming.util.USE_FOLDER_ART
 import com.mardous.booming.util.WHITELIST_ENABLED
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
@@ -159,6 +166,7 @@ open class PreferenceScreenFragment : PreferenceFragmentCompat(),
     private val updateViewModel: UpdateViewModel by activityViewModel()
 
     private val preferences: SharedPreferences by inject()
+    private val storageAccessManager: StorageAccessManager by inject()
 
     private val importFontLauncher: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -171,6 +179,23 @@ open class PreferenceScreenFragment : PreferenceFragmentCompat(),
                             showToast(R.string.could_not_import_font)
                         }
                     }
+            }
+        }
+
+    private val musicFolderPicker: ActivityResultLauncher<Uri?> =
+        registerForActivityResult(storageAccessManager.pickerContract()) { uri ->
+            if (uri != null) {
+                val covers = storageAccessManager.addGrant(uri, StoragePurpose.COVERS)
+                val tags = if (covers.isGranted) {
+                    storageAccessManager.addGrant(uri, StoragePurpose.TAGS)
+                } else {
+                    null
+                }
+                if (!covers.isGranted || tags?.isGranted == false) {
+                    showToast(R.string.storage_access_invalid_folder)
+                } else {
+                    showToast(R.string.music_folder_added)
+                }
             }
         }
 
@@ -296,6 +321,13 @@ open class PreferenceScreenFragment : PreferenceFragmentCompat(),
                 clearImageLoaderCache()
                 true
             }
+
+        findPreference<Preference>(MUSIC_FOLDERS)?.apply {
+            setOnPreferenceClickListener {
+                showMusicFoldersDialog()
+                true
+            }
+        }
 
         findPreference<Preference>(LANGUAGE_NAME)?.setOnPreferenceChangeListener { _, newValue ->
             val languageTag = (newValue as? String)?.takeIf { it != AUTO_LANGUAGE }
@@ -444,6 +476,45 @@ open class PreferenceScreenFragment : PreferenceFragmentCompat(),
 
     private fun showLibraryFolderSelector(type: Int) {
         BlacklistWhitelistDialog.newInstance(type).show(childFragmentManager, "LIBRARY_PATHS_PREFERENCE")
+    }
+
+    private fun musicFolderGrants(): List<TreeGrant> =
+        storageAccessManager.grants.value.filter {
+            StoragePurpose.COVERS in it.purposes || StoragePurpose.TAGS in it.purposes
+        }
+
+    private fun showMusicFoldersDialog() {
+        val grants = musicFolderGrants()
+        if (grants.isEmpty()) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.music_folders_title)
+                .setMessage(R.string.music_folders_summary_empty)
+                .setPositiveButton(R.string.music_folders_add) { _, _ ->
+                    musicFolderPicker.launch(null)
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+
+        lifecycleScope.launch {
+            val names = withContext(Dispatchers.IO) {
+                grants.map { storageAccessManager.displayName(it) }
+            }
+            if (!isAdded) return@launch
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.music_folders_title)
+                .setItems(names.toTypedArray()) { _, which ->
+                    val grant = grants[which]
+                    storageAccessManager.removeGrant(grant.uri, StoragePurpose.COVERS, StoragePurpose.TAGS)
+                    showToast(R.string.music_folder_removed)
+                }
+                .setPositiveButton(R.string.music_folders_add) { _, _ ->
+                    musicFolderPicker.launch(null)
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
     }
 
     private fun clearImageLoaderCache() = lifecycleScope.launch(Dispatchers.IO) {

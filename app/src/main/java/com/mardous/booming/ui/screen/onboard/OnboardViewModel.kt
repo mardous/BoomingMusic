@@ -20,6 +20,7 @@ package com.mardous.booming.ui.screen.onboard
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mardous.booming.core.storage.StorageAccessManager
 import com.mardous.booming.data.local.backup.BackupContent
 import com.mardous.booming.data.local.backup.BackupManager
 import kotlinx.coroutines.channels.Channel
@@ -34,7 +35,10 @@ enum class RestoreState {
     Restored
 }
 
-class OnboardViewModel(private val backupManager: BackupManager) : ViewModel() {
+class OnboardViewModel(
+    private val backupManager: BackupManager,
+    val storageAccessManager: StorageAccessManager
+) : ViewModel() {
 
     private val _restoreState = MutableStateFlow(RestoreState.Idle)
     val restoreState = _restoreState.asStateFlow()

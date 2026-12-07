@@ -154,13 +154,15 @@ class StorageAccessManager(
             ?: GrantResult.PermissionDenied
     }
 
-    fun removeGrant(uri: Uri, purpose: StoragePurpose) {
+    fun removeGrant(uri: Uri, vararg purposes: StoragePurpose) {
         synchronized(lock) {
-            val current = getUriSet(purpose)
-            if (uri.toString() in current) {
-                putUriSet(purpose, current - uri.toString())
-                releaseIfUnused(uri)
-                reloadGrants()
+            purposes.forEach { purpose ->
+                val current = getUriSet(purpose)
+                if (uri.toString() in current) {
+                    putUriSet(purpose, current - uri.toString())
+                    releaseIfUnused(uri)
+                    reloadGrants()
+                }
             }
         }
     }
@@ -316,10 +318,6 @@ class StorageAccessManager(
     @WorkerThread
     fun openInputStream(document: TreeDocument): InputStream? =
         runCatching { context.contentResolver.openInputStream(document.uri) }.getOrNull()
-
-    @WorkerThread
-    fun openInputStream(path: String, purpose: StoragePurpose): InputStream? =
-        documentFor(path, purpose)?.let(::openInputStream)
 
     @WorkerThread
     fun openFileDescriptor(

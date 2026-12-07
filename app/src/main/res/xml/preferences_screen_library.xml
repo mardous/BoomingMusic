@@ -154,6 +154,14 @@
             app:widgetLayout="@layout/preference_switch"
             app:key="use_folder_art"/>
 
+        <Preference
+            app:icon="@drawable/ic_folder_24dp"
+            app:title="@string/music_folders_title"
+            app:summary="@string/music_folders_summary"
+            app:persistent="false"
+            app:layout="@layout/list_item_view"
+            app:key="music_folders"/>
+
     </PreferenceCategory>
 
 </PreferenceScreen>

@@ -21,7 +21,6 @@ import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.READ_EXTERNAL_STORAGE
 import android.Manifest.permission.READ_MEDIA_AUDIO
-import android.Manifest.permission.READ_MEDIA_IMAGES
 import android.Manifest.permission.WRITE_EXTERNAL_STORAGE
 
 const val EXTRA_IS_PERMISSION_REQUEST = "is_permission_request"
@@ -38,7 +37,5 @@ fun getStoragePermissions() = buildSet {
 }
 
 fun getNotificationsPermission() = if (hasT()) setOf(POST_NOTIFICATIONS) else emptySet()
-
-fun getImagesPermission() = if (hasT()) setOf(READ_MEDIA_IMAGES) else emptySet()
 
 fun getNearbyDevicesPermissions() = if (hasS()) setOf(BLUETOOTH_CONNECT) else emptySet()
