@@ -49,6 +49,7 @@ import com.mardous.booming.core.storage.TreeGrant
 import com.mardous.booming.core.storage.isGranted
 import com.mardous.booming.data.local.room.InclExclDao
 import com.mardous.booming.data.model.network.ScrobblingService
+import com.mardous.booming.extensions.hasApi37
 import com.mardous.booming.extensions.hasR
 import com.mardous.booming.extensions.hasS
 import com.mardous.booming.extensions.isTablet
@@ -88,6 +89,7 @@ import com.mardous.booming.util.COVER_RIGHT_DOUBLE_TAP_ACTION
 import com.mardous.booming.util.COVER_SINGLE_TAP_ACTION
 import com.mardous.booming.util.ENABLE_ROTATION_LOCK
 import com.mardous.booming.util.GENERAL_THEME
+import com.mardous.booming.util.IGNORE_AUDIO_FOCUS
 import com.mardous.booming.util.IGNORE_MEDIA_STORE
 import com.mardous.booming.util.LANGUAGE_NAME
 import com.mardous.booming.util.LASTFM_LOGIN
@@ -341,6 +343,7 @@ open class PreferenceScreenFragment : PreferenceFragmentCompat(),
         }
 
         findPreference<Preference>(ENABLE_ROTATION_LOCK)?.isVisible = !resources.isTablet
+        findPreference<Preference>(IGNORE_AUDIO_FOCUS)?.isVisible = !hasApi37()
 
         val updateSearchPreference = findPreference<ProgressIndicatorPreference>("search_for_update")
         if (updateSearchPreference != null) {

@@ -74,6 +74,7 @@ import com.mardous.booming.data.model.Song
 import com.mardous.booming.data.model.network.NetworkFeature
 import com.mardous.booming.data.model.network.ScrobblingService
 import com.mardous.booming.data.repository.Repository
+import com.mardous.booming.extensions.hasApi37
 import com.mardous.booming.extensions.showToast
 import com.mardous.booming.playback.equalizer.EqualizerManager
 import com.mardous.booming.playback.library.LibraryProvider
@@ -224,7 +225,7 @@ class PlaybackService :
     private val sequentialTimeline: Boolean
         get() = preferences.getString(QUEUE_NEXT_MODE, "1") == "1"
     private val handleAudioFocus: Boolean
-        get() = preferences.getBoolean(IGNORE_AUDIO_FOCUS, false).not()
+        get() = hasApi37() || !preferences.getBoolean(IGNORE_AUDIO_FOCUS, false)
     private val maxSeekToPreviousMs: Long
         get() = if (preferences.getBoolean(REWIND_WITH_BACK, true)) REWIND_INSTEAD_PREVIOUS_MILLIS else Long.MAX_VALUE
     private val seekInterval: Long
