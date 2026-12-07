@@ -65,8 +65,8 @@
     <string name="zoom_out">ซูมออก</string>
     <string name="simple">เรียบง่าย</string>
     <string name="remove_songs_from_playlist_title">ลบเพลงออกจากเพลย์ลิสต์</string>
-    <string name="remove_song_x_from_playlist"><![CDATA[ลบเพลง<b>%1$s</b>ออกจากเพลย์ลิสต์ใช่มั้ย?]]></string>
-    <string name="remove_x_songs_from_playlist"><![CDATA[ลบเพลง<b>%1$d</b>ออกจากเพลย์ลิสต์นี้ใช่มั้ย?]]></string>
+    <string name="remove_song_x_from_playlist"><![CDATA[ลบเพลง <b>%1$s</b> ออกจากเพลย์ลิสต์ใช่มั้ย?]]></string>
+    <string name="remove_x_songs_from_playlist"><![CDATA[ลบเพลง <b>%1$d</b> ออกจากเพลย์ลิสต์นี้ใช่มั้ย?]]></string>
     <string name="playlist_empty_text">เพลย์ลิสต์ว่างเปล่า</string>
     <string name="delete_playlists_title">ลบเพลย์ลิสต์</string>
     <string name="delete_playlist_x"><![CDATA[ลบเพลย์ลิสต์ <b>%s</b>\?]]></string>
@@ -666,4 +666,13 @@
     <string name="add_after_playing_track">เพิ่มหลังจากเล่นแทร็ก</string>
     <string name="search_year_x_label">ค้นหาปี: %s</string>
     <string name="x_selected">เลือกแล้ว %d รายการ</string>
+    <string name="library_categories_title">หมวดหมู่ไลบรารี</string>
+    <string name="lyrics_custom_font_title">แบบอักษรที่กำหนดเอง</string>
+    <string name="lyrics_import_custom_font_title">นำเข้าแบบอักศรที่กำหนดเอง</string>
+    <string name="last_update_search_x">ตรวจสอบครั้งสุดท้าย: %s</string>
+    <string name="checking_please_wait">กำลังตรวจสอบ โปรดรอสักครู่…</string>
+    <string name="could_not_check_for_updates">ไม่สามารถตรวจสอบการอัพเดทได้</string>
+    <string name="play_on_startup_title">เล่นเมื่อเริ่มต้น</string>
+    <string name="album_shuffle_mode_title">โหมดสุ่มอัลบั้ม</string>
+    <string name="artist_shuffle_mode_title">โหมดสุ่มศิลปิน</string>
 </resources>
