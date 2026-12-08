@@ -1037,4 +1037,15 @@
     <string name="permission_notifications_summary">Deze toestemming laat Booming Music terugspeelbesturing tonen in uw meldingspaneel en op het vergrendelscherm.</string>
     <string name="detect_instrumental_tracks_title">Detecteer instrumentale nummers aan de hand van de titel</string>
     <string name="detect_instrumental_tracks_summary">Identificeer automatisch instrumentale nummers aan de hand van hun titel.</string>
+    <string name="music_folders_onboard_title">Uw muziekmappen</string>
+    <string name="music_folders_onboard_description">Selecteer uw muziekmappen zodat Booming Music albumhoezen kan laden en labelbewerking kan verbeteren. Uw bibliotheekinhoud is niet beperkt tot deze mappen.</string>
+    <string name="music_folders_add">Map toevoegen</string>
+    <string name="music_folders_remove">Map verwijderen</string>
+    <string name="music_folder_added">Muziekmap toegevoegd.</string>
+    <string name="music_folder_removed">Muziekmap verwijderd.</string>
+    <string name="folder_art_access_required">Sta toegang tot uw muziekmappen toe om hoezen in die mappen te laden. Geef er ten minste één om door te gaan.</string>
+    <string name="music_folders_summary_empty">Geen mappen geselecteerd.</string>
+    <string name="storage_access_invalid_folder">Deze map kan niet worden gebruikt. Selecteer een map op de opslag van uw apparaat.</string>
+    <string name="music_folders_title">Muziekmappen</string>
+    <string name="music_folders_summary">Beheer de muziekmappen waartoe Booming Music toegang heeft.</string>
 </resources>
