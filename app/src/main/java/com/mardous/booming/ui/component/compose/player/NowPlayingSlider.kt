@@ -52,6 +52,7 @@ fun NowPlayingSlider(
 ) {
     Slider(
         state = sliderState,
+        onValueChange = { sliderState.value = it },
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
         thumb = { sliderState ->

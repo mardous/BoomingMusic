@@ -61,12 +61,12 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateSetOf
@@ -132,7 +132,6 @@ private enum class ProfilesMode(@StringRes val nameRes: Int) {
     AutoEq(R.string.autoeq_profiles_title)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EqualizerScreen(
     onBackClick: () -> Unit,
@@ -361,7 +360,7 @@ fun EqualizerScreen(
         )
     }
 
-    importAutoEqProfileState?.let { (profile, showDialog) ->
+    importAutoEqProfileState?.let { [profile, showDialog] ->
         if (showDialog) {
             InputDialog(
                 icon = painterResource(R.drawable.ic_file_save_24dp),
@@ -418,7 +417,7 @@ fun EqualizerScreen(
         )
     }
 
-    editProfileState?.let { (targetProfile, showDialog) ->
+    editProfileState?.let { [targetProfile, showDialog] ->
         if (showDialog) {
             ProfileEditorDialog(
                 profile = targetProfile,
@@ -430,7 +429,7 @@ fun EqualizerScreen(
         }
     }
 
-    deleteProfileState?.let { (targetProfile, showDialog) ->
+    deleteProfileState?.let { [targetProfile, showDialog] ->
         if (showDialog) {
             ConfirmDialog(
                 icon = painterResource(R.drawable.ic_delete_24dp),
@@ -444,7 +443,7 @@ fun EqualizerScreen(
         }
     }
 
-    changeBandCountState?.let { (bandCount, showDialog) ->
+    changeBandCountState?.let { [bandCount, showDialog] ->
         if (showDialog) {
             ConfirmDialog(
                 icon = painterResource(R.drawable.ic_graphic_eq_24dp),
@@ -811,8 +810,13 @@ fun EqualizerScreen(
 
                     if (virtualizer.supported) {
                         item {
-                            var virtualizerStrength by remember(virtualizer.strength) {
-                                mutableFloatStateOf(virtualizer.strength)
+                            val sliderState = rememberSliderState(
+                                value = virtualizer.strength,
+                                steps = 10,
+                                trackRange = virtualizer.strengthRange
+                            )
+                            LaunchedEffect(virtualizer.strength) {
+                                sliderState.value = virtualizer.strength
                             }
                             SwitchCard(
                                 onCheckedChange = { eqViewModel.setVirtualizer(enabled = it) },
@@ -828,19 +832,17 @@ fun EqualizerScreen(
                                     modifier = Modifier.padding(cardContentPadding)
                                 ) {
                                     Slider(
-                                        steps = 10,
-                                        value = virtualizerStrength,
-                                        onValueChange = { virtualizerStrength = it },
+                                        state = sliderState,
+                                        onValueChange = { sliderState.value = it },
                                         onValueChangeFinished = {
-                                            eqViewModel.setVirtualizer(strength = virtualizerStrength)
+                                            eqViewModel.setVirtualizer(strength = sliderState.value)
                                         },
-                                        valueRange = virtualizer.strengthRange,
                                         enabled = eqState.isUsable,
                                         modifier = Modifier.weight(1f)
                                     )
 
                                     EQValueText(
-                                        text = "${((virtualizerStrength * 100) / virtualizer.strengthRange.endInclusive).toInt()}%",
+                                        text = "${((sliderState.value * 100) / virtualizer.strengthRange.endInclusive).toInt()}%",
                                     )
                                 }
                             }
@@ -849,8 +851,13 @@ fun EqualizerScreen(
 
                     if (bassBoost.supported) {
                         item {
-                            var bassBoostStrength by remember(bassBoost.strength) {
-                                mutableFloatStateOf(bassBoost.strength)
+                            val sliderState = rememberSliderState(
+                                value = bassBoost.strength,
+                                steps = 10,
+                                trackRange = bassBoost.strengthRange
+                            )
+                            LaunchedEffect(bassBoost.strength) {
+                                sliderState.value = bassBoost.strength
                             }
                             SwitchCard(
                                 onCheckedChange = { eqViewModel.setBassBoost(enabled = it) },
@@ -866,19 +873,17 @@ fun EqualizerScreen(
                                     modifier = Modifier.padding(cardContentPadding)
                                 ) {
                                     Slider(
-                                        steps = 10,
-                                        value = bassBoostStrength,
-                                        onValueChange = { bassBoostStrength = it },
+                                        state = sliderState,
+                                        onValueChange = { sliderState.value = it },
                                         onValueChangeFinished = {
-                                            eqViewModel.setBassBoost(strength = bassBoostStrength)
+                                            eqViewModel.setBassBoost(strength = sliderState.value)
                                         },
-                                        valueRange = bassBoost.strengthRange,
                                         enabled = eqState.isUsable,
                                         modifier = Modifier.weight(1f)
                                     )
 
                                     EQValueText(
-                                        text = "${((bassBoostStrength * 100) / bassBoost.strengthRange.endInclusive).toInt()}%"
+                                        text = "${((sliderState.value * 100) / bassBoost.strengthRange.endInclusive).toInt()}%"
                                     )
                                 }
                             }
@@ -887,8 +892,12 @@ fun EqualizerScreen(
 
                     if (loudnessGain.supported) {
                         item {
-                            var loudnessGainValue by remember(loudnessGain.gainInDb) {
-                                mutableFloatStateOf(loudnessGain.gainInDb)
+                            val sliderState = rememberSliderState(
+                                value = loudnessGain.gainInDb,
+                                trackRange = loudnessGain.gainRange
+                            )
+                            LaunchedEffect(loudnessGain.gainInDb) {
+                                sliderState.value = loudnessGain.gainInDb
                             }
                             SwitchCard(
                                 onCheckedChange = { eqViewModel.setLoudnessGain(enabled = it) },
@@ -904,20 +913,17 @@ fun EqualizerScreen(
                                     modifier = Modifier.padding(cardContentPadding)
                                 ) {
                                     Slider(
-                                        value = loudnessGainValue,
-                                        onValueChange = {
-                                            loudnessGainValue = it
-                                        },
+                                        state = sliderState,
+                                        onValueChange = { sliderState.value = it },
                                         onValueChangeFinished = {
-                                            eqViewModel.setLoudnessGain(gain = loudnessGainValue)
+                                            eqViewModel.setLoudnessGain(gain = sliderState.value)
                                         },
-                                        valueRange = loudnessGain.gainRange,
                                         enabled = eqState.isUsable,
                                         modifier = Modifier.weight(1f)
                                     )
 
                                     EQValueText(
-                                        text = "%.1f dB".format(Locale.ROOT, loudnessGainValue)
+                                        text = "%.1f dB".format(Locale.ROOT, sliderState.value)
                                     )
                                 }
                             }
@@ -941,7 +947,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_threshold),
                                         value = compressor.threshold,
-                                        range = compressor.thresholdRange,
+                                        trackRange = compressor.thresholdRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(threshold = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -949,7 +955,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_ratio),
                                         value = compressor.ratio,
-                                        range = compressor.ratioRange,
+                                        trackRange = compressor.ratioRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(ratio = it) },
                                         format = "%.1f:1",
                                         enabled = eqState.isUsable
@@ -957,7 +963,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_attack_time),
                                         value = compressor.attackTimeMs,
-                                        range = compressor.attackTimeRange,
+                                        trackRange = compressor.attackTimeRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(attackTimeMs = it) },
                                         unit = " ms",
                                         enabled = eqState.isUsable
@@ -965,7 +971,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_release_time),
                                         value = compressor.releaseTimeMs,
-                                        range = compressor.releaseTimeRange,
+                                        trackRange = compressor.releaseTimeRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(releaseTimeMs = it) },
                                         unit = " ms",
                                         enabled = eqState.isUsable
@@ -973,7 +979,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_knee_width),
                                         value = compressor.kneeWidth,
-                                        range = compressor.kneeWidthRange,
+                                        trackRange = compressor.kneeWidthRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(kneeWidth = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -981,7 +987,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_noise_gate),
                                         value = compressor.noiseGateThreshold,
-                                        range = compressor.noiseGateThresholdRange,
+                                        trackRange = compressor.noiseGateThresholdRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(noiseGateThreshold = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -989,7 +995,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_pre_gain),
                                         value = compressor.preGain,
-                                        range = compressor.preGainRange,
+                                        trackRange = compressor.preGainRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(preGain = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -997,7 +1003,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_post_gain),
                                         value = compressor.postGain,
-                                        range = compressor.postGainRange,
+                                        trackRange = compressor.postGainRange,
                                         onValueChangeFinished = { eqViewModel.setCompressor(postGain = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -1030,7 +1036,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_threshold),
                                         value = limiter.threshold,
-                                        range = limiter.thresholdRange,
+                                        trackRange = limiter.thresholdRange,
                                         onValueChangeFinished = { eqViewModel.setLimiter(threshold = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -1038,7 +1044,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_ratio),
                                         value = limiter.ratio,
-                                        range = limiter.ratioRange,
+                                        trackRange = limiter.ratioRange,
                                         onValueChangeFinished = { eqViewModel.setLimiter(ratio = it) },
                                         format = "%.1f:1",
                                         enabled = eqState.isUsable
@@ -1046,7 +1052,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_attack_time),
                                         value = limiter.attackTimeMs,
-                                        range = limiter.attackTimeRange,
+                                        trackRange = limiter.attackTimeRange,
                                         onValueChangeFinished = { eqViewModel.setLimiter(attackTimeMs = it) },
                                         unit = " ms",
                                         enabled = eqState.isUsable
@@ -1054,7 +1060,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_release_time),
                                         value = limiter.releaseTimeMs,
-                                        range = limiter.releaseTimeRange,
+                                        trackRange = limiter.releaseTimeRange,
                                         onValueChangeFinished = { eqViewModel.setLimiter(releaseTimeMs = it) },
                                         unit = " ms",
                                         enabled = eqState.isUsable
@@ -1062,7 +1068,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.eq_post_gain),
                                         value = limiter.postGain,
-                                        range = limiter.postGainRange,
+                                        trackRange = limiter.postGainRange,
                                         onValueChangeFinished = { eqViewModel.setLimiter(postGain = it) },
                                         unit = " dB",
                                         enabled = eqState.isUsable
@@ -1104,7 +1110,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.rg_with_tag),
                                         value = replayGain.preamp,
-                                        range = -15f..15f,
+                                        trackRange = -15f..15f,
                                         onValueChangeFinished = {
                                             eqViewModel.setReplayGain(preamp = it)
                                         },
@@ -1114,7 +1120,7 @@ fun EqualizerScreen(
                                     ParameterSlider(
                                         label = stringResource(R.string.rg_without_tag),
                                         value = replayGain.preampWithoutGain,
-                                        range = -15f..15f,
+                                        trackRange = -15f..15f,
                                         onValueChangeFinished = {
                                             eqViewModel.setReplayGain(preampWithoutGain = it)
                                         },
@@ -1148,8 +1154,12 @@ private fun EQBandSlider(
     onValueChangeFinished: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var bandLevel by remember(band.value) {
-        mutableFloatStateOf(band.value)
+    val sliderState = rememberSliderState(
+        value = band.value,
+        trackRange = band.valueRange
+    )
+    LaunchedEffect(band.value) {
+        sliderState.value = band.value
     }
     Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -1168,24 +1178,23 @@ private fun EQBandSlider(
         )
 
         Slider(
-            value = bandLevel,
+            state = sliderState,
             onValueChange = {
-                bandLevel = it
+                sliderState.value = it
                 onValueChange(it)
             },
-            onValueChangeFinished = { onValueChangeFinished(bandLevel) },
-            valueRange = band.valueRange,
+            onValueChangeFinished = { onValueChangeFinished(sliderState.value) },
             enabled = enabled,
             modifier = Modifier.weight(1f)
         )
 
         EQValueText(
-            text = "%+.1f dB".format(Locale.ROOT, bandLevel)
+            text = "%+.1f dB".format(Locale.ROOT, sliderState.value)
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileSelectorDialog(
     profiles: List<EqProfile>,
@@ -1806,14 +1815,18 @@ private fun ReplayGainModeSelector(
 private fun ParameterSlider(
     label: String,
     value: Float,
-    range: ClosedFloatingPointRange<Float>,
+    trackRange: ClosedFloatingPointRange<Float>,
     onValueChangeFinished: (Float) -> Unit,
     format: String = "%.1f",
     unit: String = "",
     enabled: Boolean = true
 ) {
-    var paramLevel by remember(value) {
-        mutableFloatStateOf(value)
+    val sliderState = rememberSliderState(
+        value = value,
+        trackRange = trackRange
+    )
+    LaunchedEffect(value) {
+        sliderState.value = value
     }
     Column(
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1831,16 +1844,15 @@ private fun ParameterSlider(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Slider(
-                value = paramLevel,
-                onValueChange = { paramLevel = it },
-                onValueChangeFinished = { onValueChangeFinished(paramLevel) },
-                valueRange = range,
+                state = sliderState,
+                onValueChange = { sliderState.value = it },
+                onValueChangeFinished = { onValueChangeFinished(sliderState.value) },
                 enabled = enabled,
                 modifier = Modifier.weight(1f)
             )
 
             EQValueText(
-                text = (format + unit).format(Locale.ROOT, paramLevel)
+                text = (format + unit).format(Locale.ROOT, sliderState.value)
             )
         }
     }

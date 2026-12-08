@@ -177,12 +177,10 @@ class AudioPreviewActivity : ComponentActivity(), MediaController.Listener {
             derivedStateOf { ProgressState(progress, duration) }
         }
 
-        val sliderState = rememberSliderState(
-            value = progressState.fraction
-        )
+        val sliderState = rememberSliderState(progressState.fraction)
 
-        LaunchedEffect(progressState) {
-            if (progressState.mayUpdateUI) {
+        LaunchedEffect(progressState, sliderState.isDragging) {
+            if (progressState.mayUpdateUI && !sliderState.isDragging) {
                 sliderState.value = progressState.fraction
             }
         }

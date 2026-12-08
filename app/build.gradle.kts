@@ -78,7 +78,11 @@ val currentVersion: Version = Version.Stable(
 val currentVersionCode = currentVersion.code
 
 android {
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
     namespace = "com.mardous.booming"
 
     defaultConfig {
@@ -265,7 +269,6 @@ androidComponents {
 kotlin {
     compilerOptions {
         optIn.add("kotlin.RequiresOptIn")
-        freeCompilerArgs.add("-Xannotation-default-target=param-property")
     }
     jvmToolchain(21)
 }
@@ -275,6 +278,7 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.concurrent.futures)
+    implementation(libs.androidx.documentfile)
     implementation(libs.androidx.mediarouter)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.fragment)
