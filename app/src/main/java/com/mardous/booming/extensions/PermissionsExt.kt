@@ -23,8 +23,6 @@ import android.Manifest.permission.READ_EXTERNAL_STORAGE
 import android.Manifest.permission.READ_MEDIA_AUDIO
 import android.Manifest.permission.WRITE_EXTERNAL_STORAGE
 
-const val EXTRA_IS_PERMISSION_REQUEST = "is_permission_request"
-
 fun getStoragePermissions() = buildSet {
     if (hasT()) {
         add(READ_MEDIA_AUDIO)

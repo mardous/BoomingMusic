@@ -66,10 +66,6 @@ object Preferences : KoinComponent {
         preferences.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
-    var onboardShown: Boolean
-        get() = preferences.getBoolean("onboard_shown", false)
-        set(value) = preferences.edit { putBoolean("onboard_shown", value) }
-
     var requestedPermissions: Set<String>
         get() = preferences.getStringSet("requested_permissions", emptySet()).orEmpty()
         set(value) = preferences.edit { putStringSet("requested_permissions", value) }
@@ -449,14 +445,6 @@ object Preferences : KoinComponent {
         get() = preferences.getBoolean(SWIPE_ANYWHERE, false)
         set(value) = preferences.edit { putBoolean(SWIPE_ANYWHERE, value) }
 
-    var isUseFolderArt: Boolean
-        get() = preferences.getBoolean(USE_FOLDER_ART, false)
-        set(value) = preferences.edit { putBoolean(USE_FOLDER_ART, value) }
-
-    var folderArtPromptShown: Boolean
-        get() = preferences.getBoolean(FOLDER_ART_PROMPT_SHOWN, false)
-        set(value) = preferences.edit { putBoolean(FOLDER_ART_PROMPT_SHOWN, value) }
-
     var isSwipeUpQueue: Boolean
         get() = preferences.getBoolean(SWIPE_UP_QUEUE, false)
         set(value) = preferences.edit { putBoolean(SWIPE_UP_QUEUE, value) }
@@ -645,3 +633,4 @@ const val LOCKED_PLAYLISTS = "locked_playlists"
 const val LASTFM_LOGIN = "lastfm_login"
 const val LISTENBRAINZ_LOGIN = "listenbrainz_login"
 const val MARK_INSTRUMENTAL_TRACKS_BY_TITLE = "mark_instrumental_tracks_by_title"
+const val ONBOARD_SHOWN = "onboard_shown"

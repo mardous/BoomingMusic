@@ -31,6 +31,7 @@ import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.core.animation.doOnEnd
+import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.get
@@ -42,6 +43,7 @@ import androidx.fragment.app.commit
 import androidx.media3.session.MediaController
 import androidx.navigation.findNavController
 import androidx.navigation.fragment.NavHostFragment
+import androidx.preference.PreferenceManager
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetBehavior.BottomSheetCallback
@@ -50,7 +52,6 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDE
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_HIDDEN
 import com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_SETTLING
 import com.google.android.material.bottomsheet.BottomSheetBehavior.from
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.navigationrail.NavigationRailView
 import com.mardous.booming.MediaControllerOwner
@@ -61,10 +62,8 @@ import com.mardous.booming.core.model.action.QueueClearingBehavior
 import com.mardous.booming.core.model.theme.NowPlayingScreen
 import com.mardous.booming.core.storage.StorageAccessManager
 import com.mardous.booming.core.storage.StoragePurpose
-import com.mardous.booming.core.storage.isGranted
 import com.mardous.booming.data.model.search.SearchQuery
 import com.mardous.booming.databinding.SlidingMusicPanelLayoutBinding
-import com.mardous.booming.extensions.EXTRA_IS_PERMISSION_REQUEST
 import com.mardous.booming.extensions.applyWindowInsets
 import com.mardous.booming.extensions.currentFragment
 import com.mardous.booming.extensions.dip
@@ -77,13 +76,13 @@ import com.mardous.booming.extensions.resources.hide
 import com.mardous.booming.extensions.resources.isColorLight
 import com.mardous.booming.extensions.resources.peekHeightAnimate
 import com.mardous.booming.extensions.resources.show
-import com.mardous.booming.extensions.showToast
 import com.mardous.booming.extensions.whichFragment
 import com.mardous.booming.ui.IBackConsumer
 import com.mardous.booming.ui.screen.library.LibraryViewModel
 import com.mardous.booming.ui.screen.library.search.SearchFragment
 import com.mardous.booming.ui.screen.lyrics.LyricsViewModel
 import com.mardous.booming.ui.screen.onboard.OnboardActivity
+import com.mardous.booming.ui.screen.onboard.OnboardParams
 import com.mardous.booming.ui.screen.other.MiniPlayerFragment
 import com.mardous.booming.ui.screen.player.PlayerViewModel
 import com.mardous.booming.ui.screen.player.styles.defaultstyle.DefaultPlayerFragment
@@ -98,11 +97,13 @@ import com.mardous.booming.util.ADD_EXTRA_CONTROLS
 import com.mardous.booming.util.CAROUSEL_EFFECT
 import com.mardous.booming.util.CIRCLE_PLAY_BUTTON
 import com.mardous.booming.util.ENABLE_ROTATION_LOCK
+import com.mardous.booming.util.FOLDER_ART_PROMPT_SHOWN
 import com.mardous.booming.util.HOLD_TAB_TO_SEARCH
 import com.mardous.booming.util.LIBRARY_CATEGORIES
 import com.mardous.booming.util.NOW_PLAYING_IMAGE_CORNER_RADIUS
 import com.mardous.booming.util.NOW_PLAYING_SCREEN
 import com.mardous.booming.util.NOW_PLAYING_SMALL_IMAGE
+import com.mardous.booming.util.ONBOARD_SHOWN
 import com.mardous.booming.util.PLAYER_BLUR_RADIUS
 import com.mardous.booming.util.Preferences
 import com.mardous.booming.util.SQUIGGLY_SEEK_BAR
@@ -126,22 +127,7 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
     protected val playerViewModel: PlayerViewModel by viewModel()
     protected val lyricsViewModel: LyricsViewModel by viewModel()
 
-    private val storageAccessManager: StorageAccessManager by inject()
-
-    private val musicFolderPicker =
-        registerForActivityResult(storageAccessManager.pickerContract()) { uri ->
-            if (uri != null) {
-                val covers = storageAccessManager.addGrant(uri, StoragePurpose.COVERS)
-                val tags = if (covers.isGranted) {
-                    storageAccessManager.addGrant(uri, StoragePurpose.TAGS)
-                } else {
-                    null
-                }
-                if (!covers.isGranted || tags?.isGranted == false) {
-                    showToast(R.string.storage_access_invalid_folder)
-                }
-            }
-        }
+    private val sam: StorageAccessManager by inject()
 
     private lateinit var bottomSheetBehavior: BottomSheetBehavior<FrameLayout>
     private lateinit var nowPlayingScreen: NowPlayingScreen
@@ -194,14 +180,7 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!hasPermissions()) {
-            startActivity(
-                Intent(this, OnboardActivity::class.java)
-                    .putExtra(EXTRA_IS_PERMISSION_REQUEST, Preferences.onboardShown)
-            )
-            finish()
-        }
-
+        launchOnboardIfNecessary()
         binding = SlidingMusicPanelLayoutBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -213,9 +192,6 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
         setupNavigationView()
         setupSlidingUpPanel()
         setupBottomSheet()
-        if (!isFinishing) {
-            maybePromptForMusicFolders()
-        }
 
         launchAndRepeatWithViewLifecycle {
             playerViewModel.colorSchemeFlow.collect { scheme ->
@@ -628,36 +604,49 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
             }
 
             USE_FOLDER_ART -> {
-                if (preferences.getBoolean(key, false) &&
-                    !storageAccessManager.hasGrant(StoragePurpose.COVERS)
-                ) {
-                    showMusicFoldersPrompt()
+                if (preferences.getBoolean(key, false) && !sam.hasGrant(StoragePurpose.COVERS)) {
+                    launchOnboardIfNecessary(needsMusicFolderAccess = true)
                 }
             }
         }
     }
 
-    private fun maybePromptForMusicFolders() {
-        if (!Preferences.isUseFolderArt ||
-            storageAccessManager.hasGrant(StoragePurpose.COVERS) ||
-            Preferences.folderArtPromptShown
-        ) {
-            return
+    private fun launchOnboardIfNecessary(
+        needsMusicFolderAccess: Boolean = false
+    ) {
+        val preferences = PreferenceManager.getDefaultSharedPreferences(this)
+        val onboardShown = preferences.getBoolean(ONBOARD_SHOWN, false)
+        val params = if (onboardShown) {
+            // Check permissions state
+            val hasPermissions = hasPermissions()
+
+            // Check music folders access state
+            val isUseFolderArt = preferences.getBoolean(USE_FOLDER_ART, false)
+            val hasMusicFolderAccess = sam.hasGrant(StoragePurpose.COVERS)
+            val isFolderAccessRequired = (isUseFolderArt && !hasMusicFolderAccess)
+
+            // Check music folders request state
+            val musicFolderPromptShown = preferences.getBoolean(FOLDER_ART_PROMPT_SHOWN, false)
+            val mayShowFolderAccessRequest =
+                !musicFolderPromptShown || needsMusicFolderAccess || !hasPermissions
+
+            OnboardParams(
+                requestPermissions = !hasPermissions,
+                requestMusicFolders = mayShowFolderAccessRequest && isFolderAccessRequired,
+                mustBeCompleted = !hasPermissions
+            )
+        } else {
+            OnboardParams()
         }
-
-        Preferences.folderArtPromptShown = true
-        showMusicFoldersPrompt()
-    }
-
-    private fun showMusicFoldersPrompt() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.music_folders_title)
-            .setMessage(R.string.folder_art_access_required)
-            .setPositiveButton(R.string.music_folders_add) { _, _ ->
-                musicFolderPicker.launch(null)
+        if (!onboardShown || params.requestPermissions || params.requestMusicFolders) {
+            if (params.requestMusicFolders) {
+                preferences.edit { putBoolean(FOLDER_ART_PROMPT_SHOWN, true) }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            startActivity(
+                Intent(this, OnboardActivity::class.java)
+                    .putExtra(OnboardActivity.EXTRA_ONBOARD_PARAMS, params)
+            )
+        }
     }
 
     private fun chooseFragmentForTheme() {

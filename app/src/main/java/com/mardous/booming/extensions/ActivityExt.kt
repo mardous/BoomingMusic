@@ -42,7 +42,7 @@ fun Activity.keepScreenOn(keepOn: Boolean) {
 }
 
 @Suppress("DEPRECATION")
-inline fun <reified T : Any> Activity.extra(key: String, default: T? = null) = lazy {
+inline fun <reified T : Any> Activity.extra(key: String, default: T) = lazy {
     val value = intent?.extras?.get(key)
     value as? T ?: default
 }
