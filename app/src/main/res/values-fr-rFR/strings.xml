@@ -1046,4 +1046,15 @@
     <string name="permission_notifications_summary">Cette autorisation permet à Booming Music d\'afficher les commandes de lecture dans votre volet de notifications et sur l\'écran de verrouillage.</string>
     <string name="detect_instrumental_tracks_title">Détecter les morceaux instrumentaux à partir du titre</string>
     <string name="detect_instrumental_tracks_summary">Identifier automatiquement les morceaux instrumentaux en fonction de leur titre.</string>
+    <string name="music_folders_onboard_title">Vos dossiers musicaux</string>
+    <string name="music_folders_onboard_description">Sélectionnez vos dossiers musicaux afin que Booming Music puisse charger les pochettes d\'album et faciliter la modification des balises. Le contenu de votre bibliothèque ne se limitera pas à ces dossiers.</string>
+    <string name="music_folders_add">Ajouter un dossier</string>
+    <string name="music_folders_remove">Supprimer le dossier</string>
+    <string name="music_folder_added">Ajout du dossier « Musique ».</string>
+    <string name="music_folder_removed">Le dossier « Musique » a été supprimé.</string>
+    <string name="folder_art_access_required">Autorisez l\'accès à vos dossiers de musique pour charger les pochettes d\'album. Ajoutez-en au moins une pour continuer.</string>
+    <string name="music_folders_summary_empty">Aucun dossier n\'a été sélectionné.</string>
+    <string name="storage_access_invalid_folder">Ce dossier ne peut pas être utilisé. Sélectionnez un dossier dans la mémoire de votre appareil.</string>
+    <string name="music_folders_title">Dossiers musicaux</string>
+    <string name="music_folders_summary">Gérez les dossiers musicaux auxquels Booming Music a accès.</string>
 </resources>
