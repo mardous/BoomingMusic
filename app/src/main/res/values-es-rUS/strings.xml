@@ -1052,4 +1052,8 @@
     <string name="music_folders_remove">Remover carpeta</string>
     <string name="music_folder_added">Carpeta de música añadida.</string>
     <string name="music_folder_removed">Carpeta de música removida.</string>
+    <string name="music_folders_summary_empty">No hay carpetas seleccionadas.</string>
+    <string name="storage_access_invalid_folder">No se puede usar esta carpeta. Selecciona una carpeta del almacenamiento de tu dispositivo.</string>
+    <string name="music_folders_title">Carpetas de música</string>
+    <string name="music_folders_summary">Administra las carpetas de música a las cuales Booming Music tiene acceso.</string>
 </resources>
