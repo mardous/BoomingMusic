@@ -55,14 +55,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 
 private fun List<Song>.toMediaItems() = mapNotNull { songs ->
     songs.toMediaItem().takeUnless { item -> item == MediaItem.EMPTY }
 }
 
-@OptIn(FlowPreview::class, ExperimentalAtomicApi::class)
+@OptIn(FlowPreview::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlayerViewModel(
     private val preferences: SharedPreferences,
@@ -187,16 +186,14 @@ class PlayerViewModel(
         )
         if (isPlayStateEvent) {
             setIsPlaying(player.playWhenReady && player.isPlaying)
-            if (player.playbackState == Player.STATE_READY && !player.playWhenReady) {
+            if (player.playbackState == Player.STATE_READY) {
                 _progressFlow.value = player.contentPosition
                 _durationFlow.value = player.contentDuration
             }
         }
         if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
-            if (!player.playWhenReady) {
-                _progressFlow.value = player.contentPosition
-                _durationFlow.value = player.contentDuration
-            }
+            _progressFlow.value = player.contentPosition
+            _durationFlow.value = player.contentDuration
         }
     }
 
