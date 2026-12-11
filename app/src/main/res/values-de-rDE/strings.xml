@@ -539,7 +539,7 @@
     <string name="library_categories_title">Bibliothekskategorien</string>
     <string name="library_categories_summary">Konfiguriere Sichtbarkeit und Reihenfolge der Bibliothekskategorien.</string>
     <string name="remember_last_page_title">Letzte Ansicht merken</string>
-    <string name="remember_last_page_summary">Beim Start zur zuletzt geöffnete Ansicht gehen.</string>
+    <string name="remember_last_page_summary">Beim Start zur zuletzt geöffneten Ansicht gehen.</string>
     <string name="start_page_title">Startseite</string>
     <string name="tab_mode_title">Navigationsleisten-Beschriftung</string>
     <string name="hold_tab_to_search_title">Schaltfläche zum Suchen halten</string>
@@ -1037,4 +1037,14 @@
     <string name="permission_notifications_summary">Mit dieser Berechtigung kann Booming Music die Wiedergabesteuerung in deinem Benachrichtigungsfeld und auf dem Sperrbildschirm anzeigen.</string>
     <string name="detect_instrumental_tracks_title">Instrumentale Stücke anhand des Titels erkennen</string>
     <string name="detect_instrumental_tracks_summary">Instrumentalstücke anhand ihres Titels automatisch identifizieren.</string>
+    <string name="music_folders_onboard_title">Deine Musikordner</string>
+    <string name="music_folders_add">Ordner hinzufügen</string>
+    <string name="music_folders_remove">Ordner entfernen</string>
+    <string name="music_folder_added">Musikordner hinzugefügt.</string>
+    <string name="music_folder_removed">Musikordner entfernt.</string>
+    <string name="music_folders_summary_empty">Keine Ordner ausgewählt.</string>
+    <string name="storage_access_invalid_folder">Dieser Ordner kann nicht verwendet werden. Wähle einen Ordner auf dem Speicher deines Geräts aus.</string>
+    <string name="music_folders_title">Musikordner</string>
+    <string name="music_folders_summary">Verwalte die Musikordner, auf die Booming Music Zugriff hat.</string>
+    <string name="music_folders_onboard_description">Wähle deine Musikordner aus, damit Booming Music Albumcover laden und die Tagbearbeitung verbessern kann. Deine Bibliotheksinhalte werden nicht auf diese Ordner beschränkt.</string>
 </resources>

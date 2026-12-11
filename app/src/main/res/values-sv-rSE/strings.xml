@@ -1037,4 +1037,15 @@
     <string name="permission_notifications_summary">Denna behörighet gör det möjligt för Booming Music att visa uppspelningskontroller i meddelandefältet och på låsskärmen.</string>
     <string name="detect_instrumental_tracks_title">Identifiera instrumentalspår utifrån titeln</string>
     <string name="detect_instrumental_tracks_summary">Identifiera instrumentala spår automatiskt baserat på deras titel.</string>
+    <string name="music_folders_onboard_title">Dina musikmappar</string>
+    <string name="music_folders_onboard_description">Välj dina musikmappar så att Booming Music kan läsa in skivomslag och förbättra redigeringen av taggar. Innehållet i ditt bibliotek begränsas inte till enbart dessa mappar.</string>
+    <string name="music_folders_add">Lägg till mapp</string>
+    <string name="music_folders_remove">Ta bort mapp</string>
+    <string name="music_folder_added">Musikmapp tillagd.</string>
+    <string name="music_folder_removed">Musikmapp har tagits bort.</string>
+    <string name="folder_art_access_required">Omslagsbilder kräver åtkomst till dina musikmappar. Lägg till minst en mapp för att fortsätta.</string>
+    <string name="music_folders_summary_empty">Inga mappar valda.</string>
+    <string name="storage_access_invalid_folder">Den här mappen kan inte användas. Välj en mapp i enhetens lagringsutrymme.</string>
+    <string name="music_folders_title">Musikmappar</string>
+    <string name="music_folders_summary">Hantera de musikmappar som Booming Music har åtkomst till.</string>
 </resources>
