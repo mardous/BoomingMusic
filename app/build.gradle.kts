@@ -74,7 +74,7 @@ val currentVersion: Version = Version.Beta(
     versionMajor = 1,
     versionMinor = 4,
     versionPatch = 3,
-    versionBuild = 1
+    versionBuild = 2
 )
 val currentVersionCode = currentVersion.code
 
@@ -91,7 +91,7 @@ android {
         targetSdk = 36
 
         applicationId = namespace
-        versionCode = 1430101
+        versionCode = 1430102
         versionName = currentVersion.name
         check(versionCode == currentVersionCode)
     }
