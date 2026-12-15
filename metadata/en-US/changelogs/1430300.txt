@@ -1,0 +1,6 @@
+* Expanded support for LRC lyrics translations and romanizations
+* Replaced media images permission with music folder selection
+* Expanded audio format support for Balance and ReplayGain
+* Improved karaoke animation smoothness
+* Fixed vocalist prefixes appearing in LRC lyrics
+* Fixed Android Auto queue scroll position resetting
