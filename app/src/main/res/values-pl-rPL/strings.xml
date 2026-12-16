@@ -401,7 +401,7 @@
     <string name="imported_x_profiles">Zaimportowano %d profili.</string>
     <string name="no_profile_imported">Nie zaimportowano profilu.</string>
     <string name="import_autoeq_profile">Importuj profil AutoEq</string>
-    <string name="select_a_file_containing_autoeq_params">Wybierz plik zawierający parametry AutoEq (GraphicEq).</string>
+    <string name="select_a_file_containing_autoeq_params">Wybierz plik zawierający parametry AutoEq (GraphicEq)</string>
     <string name="no_autoeq_profiles">Nie zaimportowano żadnych profili AutoEq</string>
     <string name="reset_equalizer">Zresetuj equalizer</string>
     <string name="are_you_sure_you_want_to_reset_the_equalizer">Czy na pewno chcesz zresetować equalizer? \n\nTo wyczyści wszystkie twoje profile.</string>
@@ -495,7 +495,7 @@
     <string name="faq">FAQ</string>
     <string name="licenses">Licencje</string>
     <string name="author">Autor</string>
-    <string name="mardous_summary">Główny programista</string>
+    <string name="mardous_summary">Główny deweloper</string>
     <string name="contributors">Współtwórcy</string>
     <string name="translators_title">Tłumacze</string>
     <string name="translators_summary">Podziękowania dla tych, którzy umożliwiają korzystanie z Booming Music w wielu językach.</string>
@@ -549,7 +549,7 @@
     <string name="display_header">Wyświetlanie</string>
     <string name="visuals_header">Wizualne</string>
     <!-- Interface preferences -->
-    <string name="general_theme_title">Motyw ogólny</string>
+    <string name="general_theme_title">Motyw</string>
     <string name="pure_black_theme_title">Głęboka czerń</string>
     <string name="material_you_title">Material You</string>
     <string name="use_custom_font_title">Niestandardowa czcionka</string>
@@ -593,10 +593,6 @@
     <string name="synced_font_size_full_summary">Dostosuj rozmiar czcionki dla zsynchronizowanych tekstów w pełnym widoku tekstu.</string>
     <string name="unsynced_font_size_full_title">Rozmiar czcionki niezsynch. tekstów (pełny ekran)</string>
     <string name="unsynced_font_size_full_summary">Dostosuj rozmiar czcionki dla niezsynchronizowanych tekstów w pełnym widoku tekstu.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Pomiń puste linie</string>
     <string name="ignore_blank_lines_summary">Pomija puste linie w plikach LRC zamiast wyświetlać trzy animowane bąbelki.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Traktuj wszystkie pliki z tekstem jako UTF-8</string>
@@ -882,13 +878,13 @@
     <string name="error_listenbrainz_invalid_token">Błędny token ListenBrainz.</string>
     <string name="sleep_timer_x_secs">%d sekund</string>
     <string name="app_version_x">Wersja %s</string>
-    <string name="app_description">Nowoczesny design. Czyste brzmienie. W pełni twoje.</string>
+    <string name="app_description">Świeży design. Czysty dźwięk. Po twojemu.</string>
     <string name="github">GitHub</string>
     <string name="more_contributors_title">Więcej współtwórców</string>
     <string name="more_contributors_summary">Pełną listę współtwórców znajdziesz na GitHubie.</string>
     <string name="telegram_community">Społeczność Telegram</string>
     <string name="telegram_community_summary">Dołącz do społeczności na Telegramie i bądź na bieżąco z nowościami oraz aktualizacjami.</string>
-    <string name="support_my_work">Wesprzyj moją prace</string>
+    <string name="support_my_work">Postaw mi kawę</string>
     <string name="contributor_dawid_description">Główny współtwórca i projektant kilku kluczowych funkcji aplikacji.</string>
     <string name="contributor_ray_description">Wniósł kilka ekscytujących i kluczowych funkcji.</string>
     <string name="contributor_ttop_description">Pierwszy współtwórca i tester projektu.</string>
@@ -1054,4 +1050,19 @@
     <string name="import_or_type_to_search_autoeq_profiles">Zaimportuj profil lub wyszukaj nazwę swojego urządzenia wśród %d profili</string>
     <string name="home_forgotten_tracks_subtitle">Uciekinierzy! Złapać ich!</string>
     <string name="home_forgotten_tracks_subtitle_3">Te utwory zniknęły ci z radaru</string>
+    <string name="detect_instrumental_tracks_summary">Automatycznie wykryje utwory instrumentalne na podstawie ich tytułu.</string>
+    <string name="music_folders_summary">Zarządzaj folderami z muzyką, do których ma dostęp Booming Music.</string>
+    <string name="music_folders_remove">Usuń folder</string>
+    <string name="detect_instrumental_tracks_title">Wykrywaj utwory instrumentalne na podstawie tytułu</string>
+    <string name="storage_access_invalid_folder">Ten folder nie może zostać użyty. Wybierz folder w pamięci wewnętrznej urządzenia.</string>
+    <string name="permission_notifications_title">Powiadomienia (opcjonalne)</string>
+    <string name="music_folders_title">Foldery z muzyką</string>
+    <string name="home_albums_subtitle_2">Odkryj swoje najnowsze kolekcje</string>
+    <string name="permission_notifications_summary">Umożliwia Booming Music pokazywanie sterowania odtwarzaniem w panelu powiadomień i na ekranie blokady.</string>
+    <string name="music_folders_onboard_description">Wybierz foldery z muzyką, aby Booming Music mogło wczytywać okładki albumów i usprawnić edycję tagów. Zawartość biblioteki nie będzie ograniczona wyłącznie do tych folderów.</string>
+    <string name="music_folders_onboard_title">Twoje foldery z muzyką</string>
+    <string name="music_folder_added">Dodano folder z muzyką.</string>
+    <string name="music_folder_removed">Usunięto folder z muzyką.</string>
+    <string name="music_folders_add">Dodaj folder</string>
+    <string name="music_folders_summary_empty">Nie wybrano żadnego folderu.</string>
 </resources>
