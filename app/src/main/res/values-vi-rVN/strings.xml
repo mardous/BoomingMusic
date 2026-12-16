@@ -302,28 +302,28 @@
     <string name="audio_device_usb_headset">Tai nghe USB</string>
     <!-- Plurals -->
     <plurals name="songs">
-        <item quantity="other">Các bài hát</item>
+        <item quantity="one">Các bài hát</item>
     </plurals>
     <plurals name="albums">
-        <item quantity="other">Album</item>
+        <item quantity="one">Album</item>
     </plurals>
     <plurals name="x_songs">
-        <item quantity="other">%d bài hát</item>
+        <item quantity="one">%d bài hát</item>
     </plurals>
     <plurals name="x_albums">
-        <item quantity="other">%d album</item>
+        <item quantity="one">%d album</item>
     </plurals>
     <plurals name="x_artists">
-        <item quantity="other">%d nghệ sĩ</item>
+        <item quantity="one">%d nghệ sĩ</item>
     </plurals>
     <plurals name="x_times">
-        <item quantity="other">%d lần</item>
+        <item quantity="one">%d lần</item>
     </plurals>
     <plurals name="x_plays">
-        <item quantity="other">%d lượt phát</item>
+        <item quantity="one">%d lượt phát</item>
     </plurals>
     <plurals name="x_items">
-        <item quantity="other">%d mục</item>
+        <item quantity="one">%d mục</item>
     </plurals>
     <!-- Home -->
     <string name="home_label">Trang chủ</string>
