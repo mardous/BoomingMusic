@@ -1017,4 +1017,14 @@
     <string name="permission_notifications_summary">Selle õiguse lubamisel saab Booming Music kuvada taasesituse juhtnuppe teavituste alas ja lukustusvaates.</string>
     <string name="detect_instrumental_tracks_title">Tuvasta instrumentaallood pealkirja alusel</string>
     <string name="detect_instrumental_tracks_summary">Tuvasta instrumentaallood automaatselt pealkirja alusel.</string>
+    <string name="music_folders_summary">Halda muusikakaustu, millele Booming Music võib ligi pääseda.</string>
+    <string name="music_folders_remove">Eemalda kaust</string>
+    <string name="storage_access_invalid_folder">Seda kausta ei saa valida. Vali kaust, mis asub sinu seadme andmeruumis.</string>
+    <string name="music_folders_title">Muusikakaustad</string>
+    <string name="music_folders_onboard_description">Vali kaustad, kus hoiad muusikat. See võimaldab Booming Musicul laadida kaanepilte ja paremini lugude silte hallata. Sinu muusikakogu sisu pole piiratud nende kaustadega.</string>
+    <string name="music_folders_onboard_title">Sinu muusikakaustad</string>
+    <string name="music_folder_added">Muusikakaust on lisatud.</string>
+    <string name="music_folder_removed">Muusikakaust on eemaldatud.</string>
+    <string name="music_folders_add">Lisa kaust</string>
+    <string name="music_folders_summary_empty">Kaustad on valimata.</string>
 </resources>
