@@ -1017,4 +1017,14 @@
     <string name="permission_notifications_summary">این مجوز به Booming Music اجازه می‌دهد تا کنترل‌های پخش را در نوار اعلان‌ها و صفحه قفل نمایش دهد.</string>
     <string name="detect_instrumental_tracks_title">تشخیص آهنگ‌های بی‌کلام از روی عنوان</string>
     <string name="detect_instrumental_tracks_summary">شناسایی خودکار آهنگ‌های بی‌کلام بر اساس عنوان آنها.</string>
+    <string name="music_folders_summary">پوشه‌های موسیقی که Booming Music به آنها دسترسی دارد را مدیریت کنید.</string>
+    <string name="music_folders_remove">حذف پوشه</string>
+    <string name="storage_access_invalid_folder">این پوشه قابل استفاده نیست. یک پوشه در حافظه دستگاه خود انتخاب کنید.</string>
+    <string name="music_folders_title">پوشه‌های موسیقی</string>
+    <string name="music_folders_onboard_description">پوشه‌های موسیقی خود را انتخاب کنید تا Booming Music بتواند جلد آلبوم را بارگذاری کند و ویرایش تگ را بهبود بخشد. محتوای کتابخانه شما به این پوشه‌ها محدود نخواهد شد.</string>
+    <string name="music_folders_onboard_title">پوشه‌های موسیقی شما</string>
+    <string name="music_folder_added">پوشه موسیقی اضافه شد.</string>
+    <string name="music_folder_removed">پوشه موسیقی حذف شد.</string>
+    <string name="music_folders_add">افزودن پوشه</string>
+    <string name="music_folders_summary_empty">هیچ پوشه‌ای انتخاب نشده است.</string>
 </resources>
