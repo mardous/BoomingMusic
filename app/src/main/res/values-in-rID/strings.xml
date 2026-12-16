@@ -1026,24 +1026,4 @@
     <string name="app_widget_circle">Lingkaran</string>
     <string name="permission_notifications_title">Pemberitahuan (opsional)</string>
     <string name="permission_notifications_summary">Izin ini memungkinkan Booming Music menampilkan tombol kontrol pemutaran di panel notifikasi dan di layar kunci.</string>
-    <string name="detect_instrumental_tracks_summary"></string>
-    <string name="grid_size_6" translatable="false"></string>
-    <string name="music_folders_summary"></string>
-    <string name="music_folders_remove"></string>
-    <string name="detect_instrumental_tracks_title"></string>
-    <string name="storage_access_invalid_folder"></string>
-    <string name="grid_size_4" translatable="false"></string>
-    <string name="grid_size_7" translatable="false"></string>
-    <string name="grid_size_8" translatable="false"></string>
-    <string name="grid_size_2" translatable="false"></string>
-    <string name="music_folders_title"></string>
-    <string name="grid_size_3" translatable="false"></string>
-    <string name="grid_size_1" translatable="false"></string>
-    <string name="music_folders_onboard_description"></string>
-    <string name="music_folders_onboard_title"></string>
-    <string name="music_folder_added"></string>
-    <string name="music_folder_removed"></string>
-    <string name="grid_size_5" translatable="false"></string>
-    <string name="music_folders_add"></string>
-    <string name="music_folders_summary_empty"></string>
 </resources>

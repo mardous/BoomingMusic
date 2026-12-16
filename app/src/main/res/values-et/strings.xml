@@ -1027,12 +1027,4 @@
     <string name="music_folder_removed">Muusikakaust on eemaldatud.</string>
     <string name="music_folders_add">Lisa kaust</string>
     <string name="music_folders_summary_empty">Kaustad on valimata.</string>
-    <string name="grid_size_6" translatable="false"></string>
-    <string name="grid_size_4" translatable="false"></string>
-    <string name="grid_size_7" translatable="false"></string>
-    <string name="grid_size_8" translatable="false"></string>
-    <string name="grid_size_2" translatable="false"></string>
-    <string name="grid_size_3" translatable="false"></string>
-    <string name="grid_size_1" translatable="false"></string>
-    <string name="grid_size_5" translatable="false"></string>
 </resources>
