@@ -1057,4 +1057,10 @@
     <string name="music_folders_add"></string>
     <string name="backup_restore_summary"></string>
     <string name="music_folders_summary_empty"></string>
+    <string name="app_widget_grid"></string>
+    <string name="app_widget_cookie"></string>
+    <string name="app_widget_grid_desc"></string>
+    <string name="app_widget_cookie_desc"></string>
+    <string name="app_widget_circle_desc"></string>
+    <string name="app_widget_library"></string>
 </resources>
