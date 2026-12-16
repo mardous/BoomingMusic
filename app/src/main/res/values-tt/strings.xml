@@ -1010,4 +1010,10 @@
     <string name="backup_restore_summary"></string>
     <string name="music_folders_summary_empty"></string>
     <string name="swipe_up_queue_title"></string>
+    <string name="stop_when_closed_from_recents_title"></string>
+    <string name="squiggly_seek_bar_title"></string>
+    <string name="stop_when_closed_from_recents_note"></string>
+    <string name="stop_when_closed_from_recents_summary"></string>
+    <string name="extra_controls_title"></string>
+    <string name="carousel_effect_title"></string>
 </resources>
