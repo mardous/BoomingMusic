@@ -998,10 +998,10 @@
     <string name="open_backup">Ouvrir la sauvegarde</string>
     <string name="share_backup">Partager la sauvegarde</string>
     <string name="cannot_share_this_backup">Impossible de partager cette sauvegarde.</string>
-    <string name="confirm_delete_backup">Supprimer cette sauvegarde ?</string>
+    <string name="confirm_delete_backup">Supprimer cette sauvegarde ?</string>
     <string name="backup_deleted_successfully">La sauvegarde a été effectuée avec succès.</string>
     <string name="could_not_delete_backup">Impossible de supprimer la sauvegarde.</string>
-    <string name="select_content_to_backup">Sélectionnez le contenu à sauvegarder :</string>
+    <string name="select_content_to_backup">Sélectionnez le contenu à sauvegarder :</string>
     <string name="backup_content_settings">Paramètres de l\'application</string>
     <string name="backup_content_lyrics">Paroles synchronisées</string>
     <string name="backup_content_play_info">Statistiques de lecture</string>
@@ -1013,7 +1013,7 @@
     <string name="backup_warning_app_ver_newer">Cette sauvegarde a été créée dans une version plus récente de Booming Music. Sa restauration dans cette version pourrait entraîner des erreurs ou une restauration incomplète des données.</string>
     <string name="invalid_search_params">Les paramètres de recherche n\'ont pas pu être traités.</string>
     <string name="restoring_data">Restauration de vos données…</string>
-    <string name="allow_lyrics_download_from">Autoriser le téléchargement depuis :</string>
+    <string name="allow_lyrics_download_from">Autoriser le téléchargement depuis :</string>
     <string name="action_play_x">Lire %s</string>
     <string name="home_empty_title">Rien à recommander</string>
     <string name="home_empty_subtitle">Écoute d\'abord un peu de musique</string>
@@ -1025,7 +1025,7 @@
     <string name="home_albums_title">Écoutez dès maintenant</string>
     <string name="home_albums_subtitle">Les meilleurs albums et les dernières sorties</string>
     <string name="home_albums_subtitle_2">Découvrez vos dernières collections</string>
-    <string name="home_albums_subtitle_3">Quelles sont les tendances dans votre bibliothèque ?</string>
+    <string name="home_albums_subtitle_3">Quelles sont les tendances dans votre bibliothèque ?</string>
     <string name="home_artists_title">Artistes recommandés</string>
     <string name="home_artists_subtitle">Les artistes que vous écoutez le plus</string>
     <string name="home_artists_subtitle_2">De nouveaux visages et des valeurs sûres</string>
@@ -1046,4 +1046,14 @@
     <string name="permission_notifications_summary">Cette autorisation permet à Booming Music d\'afficher les commandes de lecture dans votre volet de notifications et sur l\'écran de verrouillage.</string>
     <string name="detect_instrumental_tracks_title">Détecter les morceaux instrumentaux à partir du titre</string>
     <string name="detect_instrumental_tracks_summary">Identifier automatiquement les morceaux instrumentaux en fonction de leur titre.</string>
+    <string name="music_folders_summary">Gérez les dossiers musicaux auxquels Booming Music a accès.</string>
+    <string name="music_folders_remove">Supprimer le dossier</string>
+    <string name="storage_access_invalid_folder">Ce dossier ne peut pas être utilisé. Sélectionnez un dossier dans la mémoire de votre appareil.</string>
+    <string name="music_folders_title">Dossiers musicaux</string>
+    <string name="music_folders_onboard_description">Sélectionnez vos dossiers musicaux afin que Booming Music puisse charger les pochettes d\'album et faciliter la modification des balises. Le contenu de votre bibliothèque ne se limitera pas à ces dossiers.</string>
+    <string name="music_folders_onboard_title">Vos dossiers musicaux</string>
+    <string name="music_folder_added">Ajout du dossier « Musique ».</string>
+    <string name="music_folder_removed">Le dossier « Musique » a été supprimé.</string>
+    <string name="music_folders_add">Ajouter un dossier</string>
+    <string name="music_folders_summary_empty">Aucun dossier n\'a été sélectionné.</string>
 </resources>
