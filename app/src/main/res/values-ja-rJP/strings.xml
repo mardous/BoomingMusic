@@ -332,7 +332,6 @@
     <string name="top_albums">トップアルバム</string>
     <string name="recent_artists">最近のアーティスト</string>
     <string name="recent_albums">最近のアルバム</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">完全なランダムシャッフル</string>
     <string name="shuffle_mode_most_played">最も再生された曲</string>
@@ -570,10 +569,6 @@
     <string name="synced_font_size_full_summary">全画面の歌詞表示で同期された歌詞のフォントサイズを調整します。</string>
     <string name="unsynced_font_size_full_title">同期されていない歌詞のフォントサイズ（全画面）</string>
     <string name="unsynced_font_size_full_summary">全画面の歌詞表示で同期されていない歌詞のフォントサイズを調整します。</string>
-
-
-
-
     <string name="ignore_blank_lines_title">空行を無視する</string>
     <string name="ignore_blank_lines_summary">アニメーションバブルを表示する代わりにLRCファイルの空行を無視します。</string>
     <string name="treat_all_lyrics_files_as_utf8_title">すべての歌詞ファイルをUTF-8として処理する</string>

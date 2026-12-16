@@ -340,7 +340,6 @@
     <string name="top_albums">सर्वश्रेष्ठ एल्बम्स</string>
     <string name="recent_artists">हाल के कलाकार</string>
     <string name="recent_albums">हालिया एल्बम</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">बिल्कुल यादृच्छिक</string>
     <string name="shuffle_mode_most_played">सबसे ज्यादा चलें जाने वाले</string>
@@ -578,10 +577,6 @@
     <string name="synced_font_size_full_summary">Adjust the font size for synced lyrics in the full lyrics screen.</string>
     <string name="unsynced_font_size_full_title">Unsynced lyrics font size (full view)</string>
     <string name="unsynced_font_size_full_summary">Adjust the font size for unsynced lyrics in the full lyrics screen.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Ignore blank lines</string>
     <string name="ignore_blank_lines_summary">Ignore empty lines in LRC files instead of showing animated bubbles.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Treat all lyrics files as UTF-8</string>

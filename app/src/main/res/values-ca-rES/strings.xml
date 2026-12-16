@@ -348,7 +348,6 @@
     <string name="top_albums">Els àlbums més populars</string>
     <string name="recent_artists">Artistes recents</string>
     <string name="recent_albums">Àlbums recents</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">Ben aleatori</string>
     <string name="shuffle_mode_most_played">El més reproduït</string>
@@ -586,10 +585,6 @@
     <string name="synced_font_size_full_summary">Ajusta la mida de la lletra sincronitzada en pantalla completa.</string>
     <string name="unsynced_font_size_full_title">Mida de la lletra sense sincronitzar (pantalla completa)</string>
     <string name="unsynced_font_size_full_summary">Ajusta la mida de la lletra sense sincronitzar en pantalla completa.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Ignora les línies buides</string>
     <string name="ignore_blank_lines_summary">Ignora les línies buides en els fitxers LRC en lloc de mostrar bombolles animades.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Tracta tots els fitxers de lletra com a UTF-8</string>

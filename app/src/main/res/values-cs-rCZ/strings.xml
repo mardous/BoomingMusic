@@ -356,7 +356,6 @@
     <string name="top_albums">Nejlepší alba</string>
     <string name="recent_artists">Nedávní umělci</string>
     <string name="recent_albums">Nedávná alba</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">Naprosto náhodně</string>
     <string name="shuffle_mode_most_played">Nejvíce přehrávané</string>
@@ -594,10 +593,6 @@
     <string name="synced_font_size_full_summary">Upravte velikost písma pro synchronizované texty na celé obrazovce textu.</string>
     <string name="unsynced_font_size_full_title">Nesynchronizovaná velikost písma (celé zobrazení)</string>
     <string name="unsynced_font_size_full_summary">Upravte velikost písma pro nesynchronizované texty na celé obrazovce textu.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Ignore blank lines</string>
     <string name="ignore_blank_lines_summary">Ignore empty lines in LRC files instead of showing animated bubbles.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Treat all lyrics files as UTF-8</string>

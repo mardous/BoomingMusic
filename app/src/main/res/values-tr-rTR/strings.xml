@@ -340,7 +340,6 @@
     <string name="top_albums">En iyi albümler</string>
     <string name="recent_artists">Son dinlenen sanatçılar</string>
     <string name="recent_albums">Son dinlenen albümler</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">Tamamen rastgele</string>
     <string name="shuffle_mode_most_played">En çok çalınanlar</string>
@@ -578,10 +577,6 @@
     <string name="synced_font_size_full_summary">Tam şarkı sözleri ekranında senkronize şarkı sözlerinin yazı tipi boyutunu ayarla.</string>
     <string name="unsynced_font_size_full_title">Tam ekran görünümde senkronize olmayan şarkı sözleri yazı tipi boyutu</string>
     <string name="unsynced_font_size_full_summary">Tam şarkı sözleri ekranında senkronize olmayan şarkı sözlerinin yazı tipi boyutunu ayarla.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Ignore blank lines</string>
     <string name="ignore_blank_lines_summary">Ignore empty lines in LRC files instead of showing animated bubbles.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Treat all lyrics files as UTF-8</string>

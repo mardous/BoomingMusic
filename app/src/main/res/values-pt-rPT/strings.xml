@@ -348,7 +348,6 @@
     <string name="top_albums">Álbuns mais populares</string>
     <string name="recent_artists">Artistas recentes</string>
     <string name="recent_albums">Álbuns recentes</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">Totalmente aleatório</string>
     <string name="shuffle_mode_most_played">Mais reproduzidas</string>
@@ -585,10 +584,6 @@
     <string name="synced_font_size_full_summary">Ajusta o tamanho da fonte das letras sincronizadas em ecrã cheio.</string>
     <string name="unsynced_font_size_full_title">Tamanho da fonte das letras não sincronizadas (ecrã cheio)</string>
     <string name="unsynced_font_size_full_summary">Ajusta o tamanho da fonte das letras não sincronizadas no ecrã cheio.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Ignore linhas em branco</string>
     <string name="ignore_blank_lines_summary">Ignore linhas vazias em ficheiros LRC em vez de mostrar bolhas animadas.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Tratar todos os ficheiros de letras como UTF-8</string>

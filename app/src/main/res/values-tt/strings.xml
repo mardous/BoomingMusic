@@ -633,30 +633,6 @@
     <string name="musicbrainz_no_results">MusicBrainzда бернәрсә тапмаган.</string>
     <string name="musicbrainz_select_recording">Нәтиҗәне сайлау</string>
     <string name="invalid_search_params">Эзләү параметрларын эшкәртеп чыкмады.</string>
-    <plurals name="songs">
-        <item quantity="other">Җыр</item>
-    </plurals>
-    <plurals name="albums">
-        <item quantity="other">Альбом</item>
-    </plurals>
-    <plurals name="x_songs">
-        <item quantity="other">%d җыр</item>
-    </plurals>
-    <plurals name="x_albums">
-        <item quantity="other">%d альбом</item>
-    </plurals>
-    <plurals name="x_artists">
-        <item quantity="other">%d артист</item>
-    </plurals>
-    <plurals name="x_times">
-        <item quantity="other">%d тапкыр</item>
-    </plurals>
-    <plurals name="x_plays">
-        <item quantity="other">%d уйнау</item>
-    </plurals>
-    <plurals name="x_playlists_selected">
-        <item quantity="other">%d плейлист сайлаган</item>
-    </plurals>
     <string name="initial_configuration_title">Башлангыч конфигурациясы</string>
     <string name="initial_configuration_subtitle">Эш башланыр алдыннан Booming Musicны үзегезнең зәвыгыгыз белән көйләгез.</string>
     <string name="initial_configuration_note">Сез һәрвакыт бу көйләүләрне соңрак үзгәртә аласыз.</string>

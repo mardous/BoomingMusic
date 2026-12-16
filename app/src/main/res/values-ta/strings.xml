@@ -362,7 +362,6 @@
     <string name="top_albums">சிறந்த ஆல்பங்கள்</string>
     <string name="recent_artists">அண்மைக் கால கலைஞர்கள்</string>
     <string name="recent_albums">அண்மைக் கால ஆல்பங்கள்</string>
-
     <string name="shuffle_mode_pure_random">தூய சீரற்ற</string>
     <string name="shuffle_mode_most_played">அதிகம் விளையாடியது</string>
     <string name="shuffle_mode_most_played_artists">பெரும்பாலான கலைஞர்கள் நடித்துள்ளனர்</string>
@@ -649,10 +648,6 @@
     <string name="synced_font_size_full_summary">முழு பாடல் வரிகள் திரையில் ஒத்திசைக்கப்பட்ட பாடல் வரிகளுக்கான எழுத்துரு அளவை சரிசெய்யவும்.</string>
     <string name="unsynced_font_size_full_title">ஒத்திசைக்கப்படாத பாடல் வரிகளின் எழுத்துரு அளவு (முழு பார்வை)</string>
     <string name="unsynced_font_size_full_summary">முழு பாடல் வரிகள் திரையில் ஒத்திசைக்கப்படாத பாடல் வரிகளுக்கான எழுத்துரு அளவை சரிசெய்யவும்.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">வெற்று வரிகளை புறக்கணிக்கவும்</string>
     <string name="ignore_blank_lines_summary">அனிமேசன் செய்யப்பட்ட குமிழ்களைக் காட்டுவதற்குப் பதிலாக LRC கோப்புகளில் உள்ள வெற்று வரிகளைப் புறக்கணிக்கவும்.</string>
     <string name="preferred_lyrics_file_format_title">விருப்பமான கோப்பு வடிவம்</string>

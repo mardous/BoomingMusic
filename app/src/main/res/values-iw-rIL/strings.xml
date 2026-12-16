@@ -348,7 +348,6 @@
     <string name="top_albums">אלבומים מובילים</string>
     <string name="recent_artists">אומנים אחרונים</string>
     <string name="recent_albums">אלבומים אחרונים</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">אקראי טהור</string>
     <string name="shuffle_mode_most_played">המושמע ביותר</string>
@@ -586,10 +585,6 @@
     <string name="synced_font_size_full_summary">התאם את גודל הגופן למילות שיר מסונכרנות במסך מילות השיר המלא.</string>
     <string name="unsynced_font_size_full_title">גודל גופן למילות שיר לא מסונכרנות (תצוגה מלאה)</string>
     <string name="unsynced_font_size_full_summary">התאם את גודל הגופן למילות שיר לא מסונכרנות במסך מילות השיר המלא.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">התעלמות משורות ריקות</string>
     <string name="ignore_blank_lines_summary">Ignore empty lines in LRC files instead of showing animated bubbles.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">התייחס לכל קובצי מילות השירים כ־UTF-8</string>

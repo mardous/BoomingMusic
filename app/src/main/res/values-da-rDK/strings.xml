@@ -340,7 +340,6 @@
     <string name="top_albums">Top albums</string>
     <string name="recent_artists">Seneste kunstnere</string>
     <string name="recent_albums">Seneste albummer</string>
-
     <!-- Shuffle modes -->
     <string name="shuffle_mode_pure_random">Rent tilfældigt</string>
     <string name="shuffle_mode_most_played">Mest spillede</string>
@@ -578,10 +577,6 @@
     <string name="synced_font_size_full_summary">Juster skriftstørrelsen for synkroniserede sangtekster på hele sangtekstskærmen.</string>
     <string name="unsynced_font_size_full_title">Usynkroniseret skriftstørrelse for sangtekster (fuld visning)</string>
     <string name="unsynced_font_size_full_summary">Juster skriftstørrelsen for unsynced sangtekster på hele sangtekstskærmen.</string>
-
-
-
-
     <string name="ignore_blank_lines_title">Ignore blank lines</string>
     <string name="ignore_blank_lines_summary">Ignore empty lines in LRC files instead of showing animated bubbles.</string>
     <string name="treat_all_lyrics_files_as_utf8_title">Treat all lyrics files as UTF-8</string>
