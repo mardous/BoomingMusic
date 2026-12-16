@@ -1056,12 +1056,4 @@
     <string name="music_folder_removed">Le dossier « Musique » a été supprimé.</string>
     <string name="music_folders_add">Ajouter un dossier</string>
     <string name="music_folders_summary_empty">Aucun dossier n\'a été sélectionné.</string>
-    <string name="grid_size_6" translatable="false"></string>
-    <string name="grid_size_4" translatable="false"></string>
-    <string name="grid_size_7" translatable="false"></string>
-    <string name="grid_size_8" translatable="false"></string>
-    <string name="grid_size_2" translatable="false"></string>
-    <string name="grid_size_3" translatable="false"></string>
-    <string name="grid_size_1" translatable="false"></string>
-    <string name="grid_size_5" translatable="false"></string>
 </resources>
