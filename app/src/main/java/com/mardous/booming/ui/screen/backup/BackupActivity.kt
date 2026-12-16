@@ -157,6 +157,9 @@ class BackupActivity : AbsThemeActivity() {
         var backupToDelete by remember { mutableStateOf<BackupFile?>(null) }
         var backupToRestore by remember { mutableStateOf<BackupFileWithMetadata?>(null) }
 
+        val backupDirectory by viewModel.backupDirectory.collectAsState()
+        val canCreateBackup = backupDirectory != Uri.EMPTY
+
         val folderPickerLauncher = rememberLauncherForActivityResult(viewModel.pickerContract()) { uri ->
             viewModel.setBackupDirectory(uri)
         }
@@ -287,6 +290,7 @@ class BackupActivity : AbsThemeActivity() {
                     .padding(paddingValues)
             ) {
                 HeaderButtonGroup(
+                    canCreateBackup = canCreateBackup,
                     onCreateBackup = { showCreateBackupDialog = true },
                     onImportBackup = { openBackupFile() },
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -434,6 +438,7 @@ class BackupActivity : AbsThemeActivity() {
 
     @Composable
     private fun HeaderButtonGroup(
+        canCreateBackup: Boolean,
         onCreateBackup: () -> Unit,
         onImportBackup: () -> Unit,
         modifier: Modifier = Modifier
@@ -471,6 +476,7 @@ class BackupActivity : AbsThemeActivity() {
                 interactionSource = createInteractionSource,
                 contentPadding = ButtonDefaults.ButtonWithIconContentPadding +
                         PaddingValues(vertical = 8.dp),
+                enabled = canCreateBackup,
                 modifier = Modifier.weight(createWeight)
             ) {
                 Icon(painterResource(R.drawable.ic_add_24dp), null)
