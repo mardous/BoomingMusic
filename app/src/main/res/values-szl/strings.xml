@@ -353,4 +353,71 @@
     <string name="action_lyrics_editor">Edytōr tekstu</string>
     <string name="metadata_label">Metadane</string>
     <string name="welcome_to_x">Witōmy w %s</string>
+    <string name="detect_instrumental_tracks_summary"></string>
+    <string name="invalid_search_params"></string>
+    <string name="home_for_you_subtitle_3"></string>
+    <string name="grid_size_6" translatable="false"></string>
+    <string name="music_folders_summary"></string>
+    <string name="music_folders_remove"></string>
+    <string name="home_shuffle_title"></string>
+    <string name="restoring_data"></string>
+    <string name="home_albums_subtitle"></string>
+    <string name="detect_instrumental_tracks_title"></string>
+    <string name="storage_access_invalid_folder"></string>
+    <string name="share_backup"></string>
+    <string name="backup_warning_ver_newer"></string>
+    <string name="select_content_to_backup"></string>
+    <string name="home_empty_subtitle"></string>
+    <string name="grid_size_4" translatable="false"></string>
+    <string name="listenbrainz_toggle_token_visibility"></string>
+    <string name="permission_notifications_title"></string>
+    <string name="home_for_you_subtitle_2"></string>
+    <string name="grid_size_7" translatable="false"></string>
+    <string name="home_forgotten_tracks_subtitle_3"></string>
+    <string name="grid_size_8" translatable="false"></string>
+    <string name="sync_autoeq_database"></string>
+    <string name="grid_size_2" translatable="false"></string>
+    <string name="backup_warning_database_ver"></string>
+    <string name="home_forgotten_tracks_subtitle"></string>
+    <string name="autoeq_search_device_name"></string>
+    <string name="backup_content_lyrics"></string>
+    <string name="import_or_type_to_search_autoeq_profiles"></string>
+    <string name="music_folders_title"></string>
+    <string name="home_albums_subtitle_2"></string>
+    <string name="backup_warning_app_ver_newer"></string>
+    <string name="grid_size_3" translatable="false"></string>
+    <string name="network_features_summary"></string>
+    <string name="home_artists_subtitle"></string>
+    <string name="could_not_delete_backup"></string>
+    <string name="home_artists_subtitle_3"></string>
+    <string name="home_artists_subtitle_2"></string>
+    <string name="import_or_sync_autoeq_database"></string>
+    <string name="backup_deleted_successfully"></string>
+    <string name="grid_size_1" translatable="false"></string>
+    <string name="permission_notifications_summary"></string>
+    <string name="cannot_share_this_backup"></string>
+    <string name="autoeq_sync_success"></string>
+    <string name="music_folders_onboard_description"></string>
+    <string name="music_folders_onboard_title"></string>
+    <string name="home_albums_subtitle_3"></string>
+    <string name="music_folder_added"></string>
+    <string name="music_folder_removed"></string>
+    <string name="home_empty_title"></string>
+    <string name="home_for_you_subtitle"></string>
+    <string name="search_autoeq_placeholder"></string>
+    <string name="backup_file_name"></string>
+    <string name="allow_lyrics_download_from"></string>
+    <string name="confirm_delete_backup"></string>
+    <string name="grid_size_5" translatable="false"></string>
+    <string name="permissions_needed"></string>
+    <string name="select_backup_folder"></string>
+    <string name="backup_warning_legacy_format"></string>
+    <string name="no_backup_folder_selected"></string>
+    <string name="autoeq_sync_failed"></string>
+    <string name="home_forgotten_tracks_subtitle_2"></string>
+    <string name="no_backups_found"></string>
+    <string name="permissions_subtitle"></string>
+    <string name="music_folders_add"></string>
+    <string name="backup_restore_summary"></string>
+    <string name="music_folders_summary_empty"></string>
 </resources>
