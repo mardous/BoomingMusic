@@ -634,26 +634,19 @@
     <string name="musicbrainz_select_recording">Нәтиҗәне сайлау</string>
     <string name="invalid_search_params">Эзләү параметрларын эшкәртеп чыкмады.</string>
     <plurals name="songs">
-        <item quantity="other">Җыр</item>
-    </plurals>
+        </plurals>
     <plurals name="albums">
-        <item quantity="other">Альбом</item>
-    </plurals>
+        </plurals>
     <plurals name="x_songs">
-        <item quantity="other">%d җыр</item>
-    </plurals>
+        </plurals>
     <plurals name="x_albums">
-        <item quantity="other">%d альбом</item>
-    </plurals>
+        </plurals>
     <plurals name="x_artists">
-        <item quantity="other">%d артист</item>
-    </plurals>
+        </plurals>
     <plurals name="x_times">
-        <item quantity="other">%d тапкыр</item>
-    </plurals>
+        </plurals>
     <plurals name="x_plays">
-        <item quantity="other">%d уйнау</item>
-    </plurals>
+        </plurals>
     <plurals name="x_playlists_selected">
         <item quantity="other">%d плейлист сайлаган</item>
     </plurals>
