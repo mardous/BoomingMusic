@@ -72,6 +72,9 @@ class BackupManager(
     companion object {
         private const val TAG = "BackupManager"
         private const val APPEND_EXTENSION = ".$BACKUP_EXTENSION"
+
+        // Storage access grants are device-local; older backups do not contain these keys.
+        private const val STORAGE_GRANT_PREFIX = "saf_trees_"
     }
 
     private val backupFiles = object : LruCache<Uri, File>(10) {
@@ -561,7 +564,9 @@ class BackupManager(
                         }
                         if (currentKeys.isNotEmpty() && modifiedKeys.isNotEmpty()) {
                             for (currentKey in currentKeys) {
-                                if (!modifiedKeys.contains(currentKey)) {
+                                if (!modifiedKeys.contains(currentKey) &&
+                                    !currentKey.startsWith(STORAGE_GRANT_PREFIX)
+                                ) {
                                     remove(currentKey)
                                 }
                             }
