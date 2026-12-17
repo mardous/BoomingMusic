@@ -21,6 +21,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 @Entity
@@ -31,6 +32,8 @@ data class LyricsEntity(
     val provider: String? = null,
     @ColumnInfo(name = "is_instrumental", defaultValue = "0")
     val instrumental: Boolean = false,
+    // Offset value set by user; will be used in future versions.
+    @Transient
     @ColumnInfo(defaultValue = "0")
     val offset: Long = 0
 )
