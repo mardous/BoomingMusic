@@ -60,3 +60,4 @@ body:
         - label: I have checked if this feature request already exists
         - label: I have checked that this feature is not already implemented in the latest CI build
         - label: I agree to follow this project's [Code of Conduct](CODE_OF_CONDUCT.md)
+        - label: I have checked the [FAQ](https://github.com/mardous/BoomingMusic/wiki/FAQ)
