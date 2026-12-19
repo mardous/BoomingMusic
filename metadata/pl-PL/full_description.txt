@@ -1,0 +1,22 @@
+Booming Music to nowoczesny i wydajny odtwarzacz lokalnych plików na Androida, zaprojektowany z myślą o płynnym działaniu, szerokiej personalizacji i atrakcyjnym wyglądzie. Zbudowany w stylu Material You i oparty na Media3, łączy prostotę z zaawansowanymi funkcjami odtwarzania.
+
+Słuchaj ulubionych utworów z tekstami piosenek synchronizowanymi słowo po słowie, obsługą tłumaczeń tekstów (TTML/LRC) i dopracowanym ekranem „Teraz odtwarzane” z bogatą oprawą wizualną, płynnymi przejściami i rozbudowanymi opcjami personalizacji.
+
+Dopasuj brzmienie dzięki wbudowanemu korektorowi, ReplayGain, Audio Offload i odtwarzaniu bez przerw między utworami. Porządkuj muzykę po swojemu za pomocą inteligentnych playlist, własnego sortowania i hierarchicznego widoku folderów.
+
+Najważniejsze funkcje:
+
+*Automatyczne pobieranie tekstów piosenek i wbudowany edytor tekstów
+*Teksty synchronizowane słowo po słowie oraz tłumaczenia tekstów (TTML, LRC)
+*Silnik odtwarzania oparty na Media3 z obsługą Audio Offload
+*ReplayGain, który wyrównuje głośność między utworami
+*Natywne dekodowanie ALAC
+*Scrobbling do ListenBrainz
+*Adaptacyjny miniodtwarzacz i sterowanie gestami
+*Własne okładki i opisy playlist
+*Edytor tagów z natychmiastową aktualizacją biblioteki
+*Inteligentne playlisty automatyczne (Ostatnio odtwarzane, Najczęściej odtwarzane, Historia)
+*Wyłącznik czasowy, widżety i obsługa Android Auto
+*Motywy Material You z trybem ciemnym i czarnym
+*Obsługa wielu języków
+*Lekka aplikacja open source, bez reklam
