@@ -20,6 +20,9 @@
 <a href="https://www.openapk.net/boomingmusic/com.mardous.booming/"><img src="assets/badge-openapk.png" height="60" alt="OpenAPK"></a>
 <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/mardous/BoomingMusic/"><img src="assets/badge-obtainium.png" height="60" alt="Obtainium"></a>
 
+> [!IMPORTANT]
+> For your safety, we recommend downloading Booming Music only from the sources listed here.
+
 </div>
 
 ## 🗂️ Table of Contents
@@ -79,15 +82,6 @@
 </table>
 </div>
 
-## 🧩 Roadmap
-
-- [ ] 📦 Independent library scanner (no MediaStore dependency)
-- [ ] 🎨 Multi-artist support (split & index properly)
-- [ ] 🎵 Improved genre handling
-- [ ] 🔁 Last.fm integration (import/export playback data)
-- [ ] 💿 Enhanced artist pages (separate albums and singles visually)
-- [ ] 🌐 Jellyfin & Navidrome integration
-
 ## 🤝 Contributing
 
 Booming Music is open-source — contributions are **always welcome!**
@@ -130,12 +124,6 @@ Your support is greatly appreciated and keeps me motivated to continue improving
 - 🎧 **[Supported Formats](https://github.com/mardous/BoomingMusic/wiki/Advanced-Info#-supported-formats)**  
   Compatible audio formats
 
-- 💬 **[Community](https://github.com/mardous/BoomingMusic/wiki/Community)**  
-  Users and contributors
-
-- 🌐 **[Translations](https://hosted.weblate.org/projects/booming-music/)**  
-  Help us translate Booming Music into your language
-
 - ❓ **[FAQ](https://github.com/mardous/BoomingMusic/wiki/FAQ)**  
   Common questions
 
@@ -145,7 +133,6 @@ Build upon the work of: [Retro Music Player](https://github.com/RetroMusicPlayer
 
 - [Gramophone](https://github.com/FoedusProgramme/Gramophone)
 - [AutoEq](https://github.com/jaakkopasanen/AutoEq)
-- [AMLV](https://github.com/dokar3/amlv)
 - [LRCLib](https://lrclib.net/)
 - [Better Lyrics](https://better-lyrics.boidu.dev/)
 - [Lyrically API](https://lyrics.paxsenix.org/) (by [Alex](https://github.com/Paxsenix0))
@@ -155,7 +142,7 @@ Build upon the work of: [Retro Music Player](https://github.com/RetroMusicPlayer
 ```
 GNU General Public License - Version 3
 
-Copyright (C) 2025 Christians Martínez Alvarado
+Copyright (C) 2025-2026 Christians Martínez Alvarado
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
