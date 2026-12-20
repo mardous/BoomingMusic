@@ -64,5 +64,5 @@ body:
       options:
         - label: I have verified that this issue is not already reported
         - label: I have verified that this issue is not already fixed in the latest CI build
-        - label: I agree to follow this project's [Code of Conduct](CODE_OF_CONDUCT.md)
         - label: I have checked the [FAQ](https://github.com/mardous/BoomingMusic/wiki/FAQ)
+        - label: I agree to follow this project's [Code of Conduct](CODE_OF_CONDUCT.md)        
