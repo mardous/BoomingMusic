@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.TypedArray
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
@@ -154,14 +155,30 @@ class MusicSlider @JvmOverloads constructor(
                 }
             }
         } else {
-            // Scale the squiggly wave to the same footprint as the default
-            // thick track: stroke + amplitude together fill the track height.
+            // Match the default bar exactly, like Flat does by inheriting:
+            // read the effective track/thumb sizes Default would get in
+            // this layout (layout override, else the Material theme
+            // default) instead of hardcoding 24dp/36dp, which made
+            // Squiggly thicker than Default in non-expressive layouts.
+            val reference = Slider(context)
+            val trackPx = (if (trackHeight != -1) trackHeight else reference.trackHeight)
+                .toFloat()
+            val thumbHeightPx = if (thumbHeight != -1) thumbHeight else reference.thumbHeight
             (seekBar?.progressDrawable as? SquigglyProgress)?.let { squiggly ->
-                val density = resources.displayMetrics.density
-                val trackPx = if (trackHeight != -1) trackHeight.toFloat() else 24f * density
-                squiggly.strokeWidth = trackPx * 0.42f
-                squiggly.lineAmplitude = trackPx * 0.29f
+                // Total wave height = stroke + 2 * amplitude, and the
+                // drawable multiplies amplitude by 1.2 (waveSign), so
+                // 0.40 + 2 * 1.2 * 0.25 = 1.00 * track height exactly.
+                squiggly.strokeWidth = trackPx * 0.40f
+                squiggly.lineAmplitude = trackPx * 0.25f
                 squiggly.waveLength = trackPx * 1.4f
+            }
+            // Thumb at exactly Default's thumb size (width from theme,
+            // height from layout override or theme).
+            seekBar?.thumb = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = reference.thumbWidth / 2f
+                setColor(Color.BLACK)
+                setSize(reference.thumbWidth, thumbHeightPx)
             }
         }
         if (previousState != null) {
