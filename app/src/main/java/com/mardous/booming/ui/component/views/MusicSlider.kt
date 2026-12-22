@@ -100,6 +100,16 @@ class MusicSlider @JvmOverloads constructor(
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (internalView == null) {
+            inflateSliderView(style, null)
+        }
+        if (style == ProgressBarStyle.Flat) {
+            slider?.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+        }
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         detachInternalView()
@@ -152,6 +162,7 @@ class MusicSlider @JvmOverloads constructor(
                     it.trackCornerSize = it.trackHeight / 2
                     it.trackInsideCornerSize = it.trackHeight / 2
                     it.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    it.tag = TAG_FLAT_STYLE
                 }
             }
         } else {
@@ -227,6 +238,10 @@ class MusicSlider @JvmOverloads constructor(
                 listener?.onStopTrackingTouch(this@MusicSlider)
             }
         })
+    }
+
+    companion object {
+        const val TAG_FLAT_STYLE = "flat_progress_bar_style"
     }
 
     interface Listener {
