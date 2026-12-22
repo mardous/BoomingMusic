@@ -1,6 +1,7 @@
 package com.mardous.booming.ui.component.views
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.TypedArray
 import android.graphics.Color
 import android.util.AttributeSet
@@ -42,6 +43,12 @@ class MusicSlider @JvmOverloads constructor(
         set(value) {
             seekBar?.applyColor(value)
             slider?.applyColor(value)
+            if (style == ProgressBarStyle.Flat) {
+                // Flat mimics LinearProgressIndicator: no visible thumb,
+                // so the middle gap stays empty. applyColor() re-tints the
+                // thumb, so clear it again here.
+                slider?.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            }
         }
         get() = seekBar?.progressTintList?.defaultColor
             ?: slider?.trackActiveTintList?.defaultColor
@@ -120,6 +127,7 @@ class MusicSlider @JvmOverloads constructor(
     }
 
     private fun inflateSliderView(style: ProgressBarStyle, previousState: ProgressViewState?) {
+        this.style = style
         val layoutRes = when (style) {
             ProgressBarStyle.Squiggly -> R.layout.music_squiggly_slider
             ProgressBarStyle.Flat -> R.layout.music_flat_progress_slider
@@ -135,9 +143,14 @@ class MusicSlider @JvmOverloads constructor(
                 }
                 if (trackHeight != -1) {
                     it.trackHeight = trackHeight
-                    if (style == ProgressBarStyle.Flat) {
-                        it.trackCornerSize = trackHeight / 2
-                    }
+                }
+                if (style == ProgressBarStyle.Flat) {
+                    // Fully rounded ends facing the gap, sized from the
+                    // effective track height (layout override or theme
+                    // default, exactly as Default gets it).
+                    it.trackCornerSize = it.trackHeight / 2
+                    it.trackInsideCornerSize = it.trackHeight / 2
+                    it.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 }
             }
         } else {
