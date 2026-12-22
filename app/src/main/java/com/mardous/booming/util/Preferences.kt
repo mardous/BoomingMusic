@@ -34,6 +34,7 @@ import com.mardous.booming.core.model.action.SongClickBehavior
 import com.mardous.booming.core.model.player.MetadataField
 import com.mardous.booming.core.model.player.PlayerColorSchemeMode
 import com.mardous.booming.core.model.player.PlayerTransition
+import com.mardous.booming.core.model.player.ProgressBarStyle
 import com.mardous.booming.core.model.shuffle.GroupShuffleMode
 import com.mardous.booming.core.model.theme.AppTheme
 import com.mardous.booming.core.model.theme.NowPlayingScreen
@@ -180,6 +181,15 @@ object Preferences : KoinComponent {
 
     val squigglySeekBar: Boolean
         get() = preferences.getBoolean(SQUIGGLY_SEEK_BAR, false)
+
+    val progressBarStyle: ProgressBarStyle
+        get() {
+            // One-time migration from the old squiggly on/off switch.
+            if (!preferences.contains(PROGRESS_BAR_STYLE) && squigglySeekBar) {
+                preferences.edit { putString(PROGRESS_BAR_STYLE, ProgressBarStyle.Squiggly.name.lowercase()) }
+            }
+            return preferences.enumValue(PROGRESS_BAR_STYLE, ProgressBarStyle.Default)
+        }
 
     val swipeDownToDismiss: Boolean
         get() = preferences.getBoolean(SWIPE_DOWN_TO_DISMISS, false)
@@ -556,6 +566,7 @@ const val OPEN_ON_PLAY = "open_on_play"
 const val ADD_EXTRA_CONTROLS = "add_extra_controls"
 const val ADAPTIVE_CONTROLS = "adaptive_controls"
 const val SQUIGGLY_SEEK_BAR = "squiggly_seek_bar"
+const val PROGRESS_BAR_STYLE = "progress_bar_style"
 const val SWIPE_DOWN_TO_DISMISS = "swipe_down_to_dismiss"
 const val LYRICS_ON_COVER = "lyrics_on_cover"
 const val SWIPE_ON_COVER = "swipe_on_cover"

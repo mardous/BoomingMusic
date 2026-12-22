@@ -28,6 +28,7 @@ import androidx.fragment.app.Fragment
 import coil3.request.Disposable
 import com.mardous.booming.R
 import com.mardous.booming.coil.songImage
+import com.mardous.booming.core.model.player.ProgressBarStyle
 import com.mardous.booming.core.model.player.ProgressState
 import com.mardous.booming.core.model.theme.NowPlayingButtonStyle
 import com.mardous.booming.databinding.FragmentMiniPlayerBinding
@@ -120,7 +121,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     }
 
     fun setUpProgressStyle() {
-        val isWavy = playerViewModel.isPlaying && Preferences.squigglySeekBar
+        val isWavy = playerViewModel.isPlaying &&
+            Preferences.progressBarStyle == ProgressBarStyle.Squiggly
         binding.progressBar.setAnimatedWave(isWavy)
         binding.progressBar.setWavy(isWavy)
     }

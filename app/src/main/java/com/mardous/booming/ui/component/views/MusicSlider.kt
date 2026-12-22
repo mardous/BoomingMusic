@@ -11,6 +11,7 @@ import android.widget.SeekBar
 import androidx.core.content.withStyledAttributes
 import com.google.android.material.slider.Slider
 import com.mardous.booming.R
+import com.mardous.booming.core.model.player.ProgressBarStyle
 import com.mardous.booming.extensions.resources.applyColor
 import com.mardous.booming.util.Preferences
 
@@ -32,7 +33,7 @@ class MusicSlider @JvmOverloads constructor(
 
     private var thumbHeight = -1
     private var trackHeight = -1
-    private var useSquiggly: Boolean = false
+    private var style: ProgressBarStyle = ProgressBarStyle.Default
 
     var isTrackingTouch: Boolean = false
         private set
@@ -79,9 +80,13 @@ class MusicSlider @JvmOverloads constructor(
         context.withStyledAttributes(attrs, R.styleable.MusicSlider) {
             thumbHeight = getDimensionPixelSize(R.styleable.MusicSlider_musicSliderThumbHeight, -1)
             trackHeight = getDimensionPixelSize(R.styleable.MusicSlider_musicSliderTrackHeight, -1)
-            useSquiggly = getBoolean(R.styleable.MusicSlider_squigglyStyle, Preferences.squigglySeekBar)
+            style = if (getBoolean(R.styleable.MusicSlider_squigglyStyle, false)) {
+                ProgressBarStyle.Squiggly
+            } else {
+                Preferences.progressBarStyle
+            }
             inflateSliderView(
-                useSquiggly = useSquiggly,
+                style = style,
                 previousState = ProgressViewState.from(this)
             )
         }
@@ -96,12 +101,12 @@ class MusicSlider @JvmOverloads constructor(
         this.listener = listener
     }
 
-    fun setUseSquiggly(useSquiggly: Boolean) {
-        if (useSquiggly != this.useSquiggly) {
+    fun setProgressBarStyle(style: ProgressBarStyle) {
+        if (style != this.style) {
             val previousState = detachInternalView()
-            inflateSliderView(useSquiggly, previousState)
+            inflateSliderView(style, previousState)
         }
-        this.useSquiggly = useSquiggly
+        this.style = style
     }
 
     private fun detachInternalView(): ProgressViewState {
@@ -114,18 +119,23 @@ class MusicSlider @JvmOverloads constructor(
         return state
     }
 
-    private fun inflateSliderView(useSquiggly: Boolean, previousState: ProgressViewState?) {
-        internalView = if (useSquiggly) {
-            LayoutInflater.from(context).inflate(R.layout.music_squiggly_slider, this, false)
-        } else {
-            LayoutInflater.from(context).inflate(R.layout.music_progress_slider, this, false)
+    private fun inflateSliderView(style: ProgressBarStyle, previousState: ProgressViewState?) {
+        val layoutRes = when (style) {
+            ProgressBarStyle.Squiggly -> R.layout.music_squiggly_slider
+            ProgressBarStyle.Flat -> R.layout.music_flat_progress_slider
+            ProgressBarStyle.Default -> R.layout.music_progress_slider
         }
-        (internalView as? Slider)?.let {
-            if (thumbHeight != -1) {
-                it.thumbHeight = thumbHeight
-            }
-            if (trackHeight != -1) {
-                it.trackHeight = trackHeight
+        internalView = LayoutInflater.from(context).inflate(layoutRes, this, false)
+        if (style == ProgressBarStyle.Default) {
+            // Only the default style takes the player layout's thumb/track sizes;
+            // flat defines its own thin sizes in its layout.
+            (internalView as? Slider)?.let {
+                if (thumbHeight != -1) {
+                    it.thumbHeight = thumbHeight
+                }
+                if (trackHeight != -1) {
+                    it.trackHeight = trackHeight
+                }
             }
         }
         if (previousState != null) {

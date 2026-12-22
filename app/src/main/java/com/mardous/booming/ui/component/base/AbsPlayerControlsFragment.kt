@@ -58,7 +58,7 @@ import com.mardous.booming.util.ENABLE_SCROLLING_TEXT
 import com.mardous.booming.util.NOW_PLAYING_EXTRA_INFO
 import com.mardous.booming.util.PREFER_ALBUM_ARTIST_NAME
 import com.mardous.booming.util.Preferences
-import com.mardous.booming.util.SQUIGGLY_SEEK_BAR
+import com.mardous.booming.util.PROGRESS_BAR_STYLE
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -237,7 +237,7 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
     }
 
     private fun setUpProgressSlider() {
-        musicSlider?.setUseSquiggly(Preferences.squigglySeekBar)
+        musicSlider?.setProgressBarStyle(Preferences.progressBarStyle)
         musicSlider?.setListener(object : MusicSlider.Listener {
             override fun onProgressChanged(slider: MusicSlider, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
@@ -348,8 +348,8 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
                 isControlAnimationEnabled = sharedPreferences.getBoolean(key, true)
                 onControlAnimationStateChanged(isControlAnimationEnabled)
             }
-            SQUIGGLY_SEEK_BAR -> {
-                musicSlider?.setUseSquiggly(sharedPreferences.getBoolean(key, false))
+            PROGRESS_BAR_STYLE -> {
+                musicSlider?.setProgressBarStyle(Preferences.progressBarStyle)
                 musicSlider?.animateSquigglyProgress = playerViewModel.isPlaying
             }
             ENABLE_SCROLLING_TEXT -> {
