@@ -126,16 +126,29 @@ class MusicSlider @JvmOverloads constructor(
             ProgressBarStyle.Default -> R.layout.music_progress_slider
         }
         internalView = LayoutInflater.from(context).inflate(layoutRes, this, false)
-        if (style == ProgressBarStyle.Default) {
-            // Only the default style takes the player layout's thumb/track sizes;
-            // flat defines its own thin sizes in its layout.
+        if (style != ProgressBarStyle.Squiggly) {
+            // Default and flat both take the player layout's thumb/track sizes
+            // so flat is as thick as default; flat keeps its gap + end dot.
             (internalView as? Slider)?.let {
                 if (thumbHeight != -1) {
                     it.thumbHeight = thumbHeight
                 }
                 if (trackHeight != -1) {
                     it.trackHeight = trackHeight
+                    if (style == ProgressBarStyle.Flat) {
+                        it.trackCornerSize = trackHeight / 2
+                    }
                 }
+            }
+        } else {
+            // Scale the squiggly wave to the same footprint as the default
+            // thick track: stroke + amplitude together fill the track height.
+            (seekBar?.progressDrawable as? SquigglyProgress)?.let { squiggly ->
+                val density = resources.displayMetrics.density
+                val trackPx = if (trackHeight != -1) trackHeight.toFloat() else 24f * density
+                squiggly.strokeWidth = trackPx * 0.42f
+                squiggly.lineAmplitude = trackPx * 0.29f
+                squiggly.waveLength = trackPx * 1.4f
             }
         }
         if (previousState != null) {
