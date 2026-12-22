@@ -804,6 +804,10 @@
     <string name="open_on_play_summary">Expand the Now Playing panel automatically after start playing a song.</string>
     <string name="squiggly_seek_bar_title">Squiggly seek bar</string>
     <string name="squiggly_seek_bar_summary">Enable a wavy seek bar instead of the default slider.</string>
+    <string name="progress_bar_style_title">Progress bar style</string>
+    <string name="progress_bar_style_default">Default</string>
+    <string name="progress_bar_style_flat">Flat</string>
+    <string name="progress_bar_style_squiggly">Squiggly</string>
     <string name="scrolling_text_title">Enable scrolling text</string>
     <string name="scrolling_text_summary">Scrolls song titles when too long to fit. May use slightly more battery.</string>
     <string name="extra_controls_title">Extra controls</string>
