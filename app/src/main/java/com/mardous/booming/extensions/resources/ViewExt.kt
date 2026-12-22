@@ -38,6 +38,8 @@ import android.widget.CompoundButton
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.SeekBar
+import android.content.res.ColorStateList
+import com.mardous.booming.ui.component.views.MusicSlider
 import android.widget.TextView
 import androidx.annotation.MenuRes
 import androidx.appcompat.widget.Toolbar
@@ -273,7 +275,12 @@ fun View.animateTintColor(
                 foregroundTintList = colorStateList
             } else when (this@animateTintColor) {
                 is Toolbar -> colorizeToolbar(animatedColor)
-                is Slider -> applyColor(animatedColor)
+                is Slider -> {
+                    applyColor(animatedColor)
+                    if (tag == MusicSlider.TAG_FLAT_STYLE) {
+                        thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    }
+                }
                 is SeekBar -> applyColor(animatedColor)
                 is FloatingActionButton -> applyColor(animatedColor)
                 is MaterialButton -> applyColor(animatedColor, isIconButton)
