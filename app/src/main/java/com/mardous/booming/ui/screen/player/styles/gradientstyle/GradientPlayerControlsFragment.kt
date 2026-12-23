@@ -129,7 +129,7 @@ class GradientPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragme
         )
 
         return listOfNotNull(
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, scheme.onSurfaceColor),
+            binding.progressSlider.tintTarget(oldSliderColor, scheme.onSurfaceColor),
             binding.menu.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.favorite.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.playPauseButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),

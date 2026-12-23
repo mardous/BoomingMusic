@@ -185,8 +185,24 @@ object Preferences : KoinComponent {
     val progressBarStyle: ProgressBarStyle
         get() {
             // One-time migration from the old squiggly on/off switch.
-            if (!preferences.contains(PROGRESS_BAR_STYLE) && squigglySeekBar) {
-                preferences.edit { putString(PROGRESS_BAR_STYLE, ProgressBarStyle.Squiggly.name.lowercase()) }
+            // Opening Settings first persists the ListPreference default
+            // ("default") before this getter ever runs, so a stored
+            // "default" cannot be told apart from that auto-written value
+            // while the old switch is still on: migrate it too, then remove
+            // the old key so an explicit Default choice afterwards sticks.
+            if (squigglySeekBar) {
+                val stored = preferences.nullString(PROGRESS_BAR_STYLE)
+                preferences.edit {
+                    remove(SQUIGGLY_SEEK_BAR)
+                    if (stored == null ||
+                        stored.equals(ProgressBarStyle.Default.name, ignoreCase = true)
+                    ) {
+                        putString(
+                            PROGRESS_BAR_STYLE,
+                            ProgressBarStyle.Squiggly.name.lowercase()
+                        )
+                    }
+                }
             }
             return preferences.enumValue(PROGRESS_BAR_STYLE, ProgressBarStyle.Default)
         }

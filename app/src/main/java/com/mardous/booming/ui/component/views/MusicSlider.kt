@@ -37,11 +37,27 @@ class MusicSlider @JvmOverloads constructor(
     private var trackHeight = -1
     private var style: ProgressBarStyle = ProgressBarStyle.Default
 
+    // Style requested while the user is dragging; applied on release so the
+    // internal view is never swapped out from under an active touch (which
+    // would leave isTrackingTouch stuck on and freeze progress updates).
+    private var pendingStyle: ProgressBarStyle? = null
+
+    // Last known state while detached, so re-attaching restores the position
+    // instead of resetting to 0 even if no new progress update arrives.
+    private var detachedState: ProgressViewState? = null
+
     var isTrackingTouch: Boolean = false
         private set
 
     var currentColor: Int
         set(value) {
+            if (internalView == null) {
+                // Colour animation may keep running while detached; remember
+                // the latest colour so it is restored on re-attach.
+                detachedState = (detachedState ?: ProgressViewState.from(this))
+                    .apply { currentColor = value }
+                return
+            }
             seekBar?.applyColor(value)
             slider?.applyColor(value)
             if (style == ProgressBarStyle.Flat) {
@@ -53,6 +69,7 @@ class MusicSlider @JvmOverloads constructor(
         }
         get() = seekBar?.progressTintList?.defaultColor
             ?: slider?.trackActiveTintList?.defaultColor
+            ?: detachedState?.currentColor
             ?: Color.TRANSPARENT
 
     var animateSquigglyProgress: Boolean
@@ -63,26 +80,41 @@ class MusicSlider @JvmOverloads constructor(
 
     var valueFrom: Int
         set(valueFrom) {
+            if (internalView == null) {
+                detachedState = (detachedState ?: ProgressViewState.from(this))
+                    .apply { min = valueFrom }
+                return
+            }
             seekBar?.min = valueFrom
             slider?.valueFrom = valueFrom.toFloat()
         }
-        get() = seekBar?.min ?: slider?.valueFrom?.toInt() ?: 0
+        get() = seekBar?.min ?: slider?.valueFrom?.toInt() ?: detachedState?.min ?: 0
 
     var valueTo: Int
         set(valueTo) {
+            if (internalView == null) {
+                detachedState = (detachedState ?: ProgressViewState.from(this))
+                    .apply { max = valueTo }
+                return
+            }
             seekBar?.max = valueTo
             slider?.valueTo = valueTo.toFloat().coerceAtLeast(1f)
         }
-        get() = seekBar?.max ?: slider?.valueTo?.toInt() ?: 0
+        get() = seekBar?.max ?: slider?.valueTo?.toInt() ?: detachedState?.max ?: 0
 
     var value: Int
         set(value) {
+            if (internalView == null) {
+                detachedState = (detachedState ?: ProgressViewState.from(this))
+                    .apply { progress = value }
+                return
+            }
             seekBar?.progress = value
             slider?.let { slider ->
                 slider.value = value.toFloat().coerceIn(slider.valueFrom, slider.valueTo)
             }
         }
-        get() = seekBar?.progress ?: slider?.value?.toInt() ?: 0
+        get() = seekBar?.progress ?: slider?.value?.toInt() ?: detachedState?.progress ?: 0
 
     init {
         context.withStyledAttributes(attrs, R.styleable.MusicSlider) {
@@ -103,7 +135,9 @@ class MusicSlider @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (internalView == null) {
-            inflateSliderView(style, null)
+            val state = detachedState
+            detachedState = null
+            inflateSliderView(style, state)
         }
         if (style == ProgressBarStyle.Flat) {
             slider?.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
@@ -112,7 +146,7 @@ class MusicSlider @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        detachInternalView()
+        detachedState = detachInternalView()
     }
 
     fun setListener(listener: Listener?) {
@@ -120,15 +154,28 @@ class MusicSlider @JvmOverloads constructor(
     }
 
     fun setProgressBarStyle(style: ProgressBarStyle) {
-        if (style != this.style) {
-            val previousState = detachInternalView()
-            inflateSliderView(style, previousState)
+        if (style == this.style) {
+            pendingStyle = null
+            return
         }
-        this.style = style
+        if (isTrackingTouch) {
+            // Defer until the drag ends; swapping now would orphan the
+            // touch and leave isTrackingTouch stuck on.
+            pendingStyle = style
+            return
+        }
+        pendingStyle = null
+        val previousState = detachInternalView()
+        detachedState = null
+        inflateSliderView(style, previousState)
     }
 
     private fun detachInternalView(): ProgressViewState {
+        if (internalView == null) {
+            return detachedState ?: ProgressViewState.from(this)
+        }
         val state = ProgressViewState.from(this)
+        isTrackingTouch = false
         removeAllViews()
         slider?.clearOnChangeListeners()
         slider?.clearOnSliderTouchListeners()
@@ -162,7 +209,6 @@ class MusicSlider @JvmOverloads constructor(
                     it.trackCornerSize = it.trackHeight / 2
                     it.trackInsideCornerSize = it.trackHeight / 2
                     it.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-                    it.tag = TAG_FLAT_STYLE
                 }
             }
         } else {
@@ -220,8 +266,7 @@ class MusicSlider @JvmOverloads constructor(
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                isTrackingTouch = false
-                listener?.onStopTrackingTouch(this@MusicSlider)
+                onTrackingStopped()
             }
         })
         slider?.addOnChangeListener { slider, value, fromUser ->
@@ -234,14 +279,20 @@ class MusicSlider @JvmOverloads constructor(
             }
 
             override fun onStopTrackingTouch(slider: Slider) {
-                isTrackingTouch = false
-                listener?.onStopTrackingTouch(this@MusicSlider)
+                onTrackingStopped()
             }
         })
     }
 
-    companion object {
-        const val TAG_FLAT_STYLE = "flat_progress_bar_style"
+    private fun onTrackingStopped() {
+        isTrackingTouch = false
+        // Seek first, while the dragged view/value are still current,
+        // then apply any style change requested mid-drag.
+        listener?.onStopTrackingTouch(this)
+        pendingStyle?.let { style ->
+            pendingStyle = null
+            setProgressBarStyle(style)
+        }
     }
 
     interface Listener {
@@ -251,10 +302,10 @@ class MusicSlider @JvmOverloads constructor(
     }
 
     private class ProgressViewState(
-        val max: Int,
-        val min: Int,
-        val progress: Int,
-        val currentColor: Int = Color.TRANSPARENT
+        var max: Int,
+        var min: Int,
+        var progress: Int,
+        var currentColor: Int = Color.TRANSPARENT
     ) {
         companion object {
             fun from(slider: MusicSlider) = ProgressViewState(

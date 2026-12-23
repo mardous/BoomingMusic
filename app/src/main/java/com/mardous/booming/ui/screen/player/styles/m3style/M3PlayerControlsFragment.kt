@@ -139,7 +139,7 @@ class M3PlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragment_m3_
 
         return listOfNotNull(
             binding.playPauseButton.tintTarget(oldPlayPauseColor, scheme.primaryColor),
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, scheme.primaryColor),
+            binding.progressSlider.tintTarget(oldSliderColor, scheme.primaryColor),
             binding.nextButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.previousButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.shuffleButton.iconButtonTintTarget(oldShuffleColor, newShuffleColor),

@@ -105,7 +105,7 @@ class PlainPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragment_
             scheme.primaryColor
         }
         return listOfNotNull(
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, newEmphasisColor),
+            binding.progressSlider.tintTarget(oldSliderColor, newEmphasisColor),
             binding.songCurrentProgress.tintTarget(oldSecondaryTextColor, scheme.onSurfaceVariantColor),
             binding.songTotalTime.tintTarget(oldSecondaryTextColor, scheme.onSurfaceVariantColor),
             binding.songInfo.tintTarget(oldSecondaryTextColor, scheme.onSurfaceVariantColor),
