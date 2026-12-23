@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- No background: the SeekBar style's ripple background draws a touch
+     circle while sliding, which should not appear. -->
 <SeekBar xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/SquigglySlider"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"/>
+    android:layout_height="wrap_content"
+    android:background="@null"/>
