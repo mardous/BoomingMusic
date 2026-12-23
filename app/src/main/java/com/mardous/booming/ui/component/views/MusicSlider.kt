@@ -37,6 +37,11 @@ class MusicSlider @JvmOverloads constructor(
     private var trackHeight = -1
     private var style: ProgressBarStyle = ProgressBarStyle.Default
 
+    // Full (middle-of-track) thumb/track gap for the Flat style, read from
+    // the layout. Near the ends the gap is tapered to 0, see
+    // updateFlatThumbTrackGap().
+    private var flatFullGapSize = 0
+
     // Style requested while the user is dragging; applied on release so the
     // internal view is never swapped out from under an active touch (which
     // would leave isTrackingTouch stuck on and freeze progress updates).
@@ -87,6 +92,7 @@ class MusicSlider @JvmOverloads constructor(
             }
             seekBar?.min = valueFrom
             slider?.valueFrom = valueFrom.toFloat()
+            updateFlatThumbTrackGap()
         }
         get() = seekBar?.min ?: slider?.valueFrom?.toInt() ?: detachedState?.min ?: 0
 
@@ -99,6 +105,7 @@ class MusicSlider @JvmOverloads constructor(
             }
             seekBar?.max = valueTo
             slider?.valueTo = valueTo.toFloat().coerceAtLeast(1f)
+            updateFlatThumbTrackGap()
         }
         get() = seekBar?.max ?: slider?.valueTo?.toInt() ?: detachedState?.max ?: 0
 
@@ -113,6 +120,7 @@ class MusicSlider @JvmOverloads constructor(
             slider?.let { slider ->
                 slider.value = value.toFloat().coerceIn(slider.valueFrom, slider.valueTo)
             }
+            updateFlatThumbTrackGap()
         }
         get() = seekBar?.progress ?: slider?.value?.toInt() ?: detachedState?.progress ?: 0
 
@@ -141,7 +149,15 @@ class MusicSlider @JvmOverloads constructor(
         }
         if (style == ProgressBarStyle.Flat) {
             slider?.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            updateFlatThumbTrackGap()
         }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // The end taper is measured in pixels, so it depends on the width;
+        // before first layout the width is 0 and the gap stays full.
+        updateFlatThumbTrackGap()
     }
 
     override fun onDetachedFromWindow() {
@@ -209,6 +225,7 @@ class MusicSlider @JvmOverloads constructor(
                     it.trackCornerSize = it.trackHeight / 2
                     it.trackInsideCornerSize = it.trackHeight / 2
                     it.thumbTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    flatFullGapSize = it.thumbTrackGapSize
                 }
             }
         } else {
@@ -248,6 +265,43 @@ class MusicSlider @JvmOverloads constructor(
         }
         addView(internalView)
         setupInternalListener()
+        updateFlatThumbTrackGap()
+    }
+
+    /**
+     * Flat style only: taper the thumb/track gap to 0 at both ends of the
+     * track, like a Material 3 LinearProgressIndicator.
+     *
+     * The Slider cuts the gap symmetrically around the (invisible) thumb, so
+     * with a constant gap the bar starts with an empty hole before the
+     * inactive track and, at the end, the active track stops one gap short
+     * of the end dot. Tapering the gap over the last track-height of travel
+     * at each end makes the active bar grow from the left edge at the start
+     * and reach the dot at the end, while the middle of the track keeps the
+     * full gap between the active and inactive segments.
+     */
+    private fun updateFlatThumbTrackGap() {
+        if (style != ProgressBarStyle.Flat) return
+        val slider = slider ?: return
+        if (flatFullGapSize <= 0) return
+        // The internal Slider is match_parent, so this view's width is the
+        // track width; it is already set in onSizeChanged, before the child
+        // has been laid out with its new width.
+        val trackWidth = if (width > 0) width else slider.width
+        if (trackWidth <= 0) return
+        val range = slider.valueTo - slider.valueFrom
+        if (range <= 0f) return
+        val fraction = ((slider.value - slider.valueFrom) / range).coerceIn(0f, 1f)
+        // Distance from the thumb to the nearer end, in pixels. The Slider
+        // insets the track by its own side padding, so this slightly
+        // overestimates the travel; that only finishes the taper a little
+        // earlier, it does not change the end positions.
+        val distanceToEnd = minOf(fraction, 1f - fraction) * trackWidth
+        val taperDistance = slider.trackHeight.toFloat().coerceAtLeast(1f)
+        val gap = (flatFullGapSize * (distanceToEnd / taperDistance).coerceIn(0f, 1f)).toInt()
+        if (slider.thumbTrackGapSize != gap) {
+            slider.thumbTrackGapSize = gap
+        }
     }
 
     private fun setupInternalListener() {
@@ -270,6 +324,7 @@ class MusicSlider @JvmOverloads constructor(
             }
         })
         slider?.addOnChangeListener { slider, value, fromUser ->
+            updateFlatThumbTrackGap()
             listener?.onProgressChanged(this, value.toInt(), fromUser)
         }
         slider?.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
@@ -289,6 +344,9 @@ class MusicSlider @JvmOverloads constructor(
         // Seek first, while the dragged view/value are still current,
         // then apply any style change requested mid-drag.
         listener?.onStopTrackingTouch(this)
+        // The Slider restores the gap it saved when the drag started,
+        // which is stale if the drag ended near an end of the track.
+        updateFlatThumbTrackGap()
         pendingStyle?.let { style ->
             pendingStyle = null
             setProgressBarStyle(style)
