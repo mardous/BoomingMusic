@@ -28,8 +28,20 @@ import com.mardous.booming.extensions.resources.withAlpha
 
 private const val TWO_PI = (Math.PI * 2f).toFloat()
 
+// Inactive-track opacity, matching the Flat/Default styles (10%)
+// so switching styles does not change the track darkness.
 @VisibleForTesting
-internal const val DISABLED_ALPHA = 77
+internal const val DISABLED_ALPHA = 26
+
+// Opacity multiplier for the whole drawable in the disabled state
+// (Material disabled-state opacity), on top of the inactive track's
+// own DISABLED_ALPHA.
+private const val DISABLED_STATE_ALPHA = 0.38f
+
+// Longest frame step the wave phase will advance in one draw, so
+// returning from hidden/detached (or a long frame) does not make the
+// wave jump by the whole time away.
+private const val MAX_PHASE_STEP_MS = 250L
 
 class SquigglyProgress : Drawable() {
 
@@ -38,36 +50,54 @@ class SquigglyProgress : Drawable() {
     private val path = Path()
     private var heightFraction = 1f
     private var heightAnimator: ValueAnimator? = null
-    private var phaseOffset = 0f
+
+    // Wave phase, readable/writable so MusicSlider can hand it to the
+    // next drawable instead of the wave jumping to phase 0 on style
+    // switch / panel reopen.
+    var phaseOffset = 0f
     private var lastFrameTime = -1L
+
+    // Colour inputs kept separately so alpha/tint/state changes can
+    // recompute the paint colours without losing each other (reading
+    // them back from the paints conflated tint alpha with drawable
+    // alpha and made a transparent tint render opaque).
+    private var tintColor: Int = Color.BLACK
+    private var drawableAlpha: Int = 255
+    private var stateEnabled: Boolean = true
 
     /* distance over which amplitude drops to zero, measured in wavelengths */
     private val transitionPeriods = 1.5f
 
-    /* wave endpoint as percentage of bar when play position is zero */
-    private val minWaveEndpoint = 0f
-
-    /* wave endpoint as percentage of bar when play position matches wave endpoint */
-    private val matchedWaveEndpoint = 0f
-
-    // Horizontal length of the sine wave
+    // Horizontal length of the sine wave. Guarded positive: a zero
+    // or negative wavelength would make the draw loop below never
+    // advance (hang/ANR).
     var waveLength = 55f
+        set(value) {
+            field = value.coerceAtLeast(1f)
+        }
 
     // Height of each peak of the sine wave
     var lineAmplitude = 6f
+        set(value) {
+            field = value.coerceAtLeast(0f)
+        }
 
     // Line speed in px per second
     var phaseSpeed = 16f
+        set(value) {
+            field = value.coerceAtLeast(0f)
+        }
 
     // Progress stroke width, both for wave and solid line
     var strokeWidth = 8f
         set(value) {
-            if (field == value) {
+            val coerced = value.coerceAtLeast(0f)
+            if (field == coerced) {
                 return
             }
-            field = value
-            wavePaint.strokeWidth = value
-            linePaint.strokeWidth = value
+            field = coerced
+            wavePaint.strokeWidth = coerced
+            linePaint.strokeWidth = coerced
         }
 
     // Enables a transition region where the amplitude
@@ -85,28 +115,36 @@ class SquigglyProgress : Drawable() {
         linePaint.strokeWidth = strokeWidth
         linePaint.style = Paint.Style.STROKE
         wavePaint.style = Paint.Style.STROKE
-        linePaint.alpha = DISABLED_ALPHA
+        updateColors()
     }
 
-    var animate: Boolean = true
+    private var animateState: Boolean = true
+
+    var animate: Boolean
+        get() = animateState
         set(value) {
-            if (field == value) {
+            if (animateState == value) {
                 return
             }
-            field = value
-            if (field) {
+            animateState = value
+            if (animateState) {
                 lastFrameTime = SystemClock.uptimeMillis()
             }
             heightAnimator?.cancel()
+            if (!isVisible) {
+                // Nobody can see the transition; snap instead of running
+                // an animator for a hidden drawable.
+                heightAnimator = null
+                heightFraction = if (animateState) 1f else 0f
+                return
+            }
             heightAnimator =
                 ValueAnimator.ofFloat(heightFraction, if (animate) 1f else 0f).apply {
                     if (animate) {
                         startDelay = 60
                         duration = 800
-//                        interpolator = Interpolators.EMPHASIZED_DECELERATE
                     } else {
                         duration = 550
-//                        interpolator = Interpolators.STANDARD_DECELERATE
                     }
                     addUpdateListener {
                         heightFraction = it.animatedValue as Float
@@ -123,31 +161,89 @@ class SquigglyProgress : Drawable() {
                 }
         }
 
+    /**
+     * Set the wave state without the grow/flatten transition, for
+     * restoring state into a freshly inflated drawable: this drawable
+     * defaults to a full-height wave, so restoring a paused state
+     * through [animate] would visibly flatten over 550ms even though
+     * nothing was playing. Play/pause changes keep using [animate]
+     * and still transition.
+     */
+    fun setAnimateImmediately(value: Boolean) {
+        heightAnimator?.cancel()
+        heightAnimator = null
+        animateState = value
+        heightFraction = if (value) 1f else 0f
+        if (value) {
+            lastFrameTime = SystemClock.uptimeMillis()
+        }
+        invalidateSelf()
+    }
+
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+        val changed = super.setVisible(visible, restart)
+        if (!visible) {
+            // Don't keep the grow/flatten animator running (or leave the
+            // wave stuck mid-height) while hidden/detached; snap to the
+            // target height so it is correct when shown again.
+            heightAnimator?.cancel()
+            heightAnimator = null
+            heightFraction = if (animateState) 1f else 0f
+        } else {
+            // Restart the phase clock so the wave does not jump by the
+            // time spent hidden.
+            lastFrameTime = SystemClock.uptimeMillis()
+        }
+        return changed
+    }
+
     override fun draw(canvas: Canvas) {
+        if (!isVisible) {
+            return
+        }
         if (animate) {
             invalidateSelf()
             val now = SystemClock.uptimeMillis()
-            phaseOffset += (now - lastFrameTime) / 1000f * phaseSpeed
+            val elapsedMs = if (lastFrameTime < 0L) {
+                0L
+            } else {
+                (now - lastFrameTime).coerceIn(0L, MAX_PHASE_STEP_MS)
+            }
+            phaseOffset += elapsedMs / 1000f * phaseSpeed
             phaseOffset %= waveLength
             lastFrameTime = now
         }
 
-        val progress = level / 10_000f
-        var totalWidth = bounds.width().toFloat()
-
-        if (transitionEnabled) {
-            totalWidth -= transitionPeriods * waveLength
+        val progress = (level / 10_000f).coerceIn(0f, 1f)
+        val boundsWidth = bounds.width().toFloat()
+        if (boundsWidth <= 0f || bounds.height() <= 0) {
+            return
         }
-        val totalProgressPx = bounds.width().toFloat() * progress
-        val waveProgressPx =
-            totalWidth *
-                    (if (!transitionEnabled || progress > matchedWaveEndpoint) progress
-                    else
-                        lerp(
-                            minWaveEndpoint,
-                            matchedWaveEndpoint,
-                            lerpInv(0f, matchedWaveEndpoint, progress)
-                        ))
+        // The transition region must fit inside the bar; on a very
+        // narrow bar (split-screen) it is capped to the width so the
+        // wave endpoint never leaves the bounds.
+        val transitionLength = minOf(transitionPeriods * waveLength, boundsWidth)
+        var totalWidth = boundsWidth
+        if (transitionEnabled) {
+            totalWidth -= transitionLength
+        }
+        totalWidth = totalWidth.coerceAtLeast(0f)
+        val totalProgressPx = boundsWidth * progress
+        val waveProgressPx = totalWidth * progress
+
+        if (heightFraction <= 0f || lineAmplitude <= 0f) {
+            // Paused/flat: two straight segments, no path building.
+            canvas.save()
+            canvas.translate(bounds.left.toFloat(), bounds.centerY().toFloat())
+            if (totalProgressPx > 0f) {
+                canvas.drawLine(0f, 0f, totalProgressPx, 0f, wavePaint)
+            }
+            if (totalProgressPx < boundsWidth) {
+                canvas.drawLine(totalProgressPx, 0f, boundsWidth, 0f, linePaint)
+            }
+            canvas.restore()
+            return
+        }
 
         // Build Wiggly Path
         val waveStart = -phaseOffset - waveLength / 2f
@@ -156,7 +252,7 @@ class SquigglyProgress : Drawable() {
         // helper function, computes amplitude for wave segment
         val computeAmplitude: (Float, Float) -> Float = { x, sign ->
             if (transitionEnabled) {
-                val length = transitionPeriods * waveLength
+                val length = transitionLength
                 val coeff =
                     lerpInvSat(waveProgressPx + length / 2f, waveProgressPx - length / 2f, x)
                 sign * heightFraction * lineAmplitude * coeff
@@ -222,48 +318,62 @@ class SquigglyProgress : Drawable() {
     }
 
     override fun setAlpha(alpha: Int) {
-        updateColors(wavePaint.color, alpha)
+        drawableAlpha = alpha.coerceIn(0, 255)
+        updateColors()
     }
 
     override fun getAlpha(): Int {
-        return wavePaint.alpha
+        return drawableAlpha
     }
 
     override fun setTint(tintColor: Int) {
-        updateColors(tintColor, alpha)
+        this.tintColor = tintColor
+        updateColors()
     }
 
     override fun onLevelChange(level: Int): Boolean {
-        return animate
+        // Progress moved; redraw even when the wave is not animating.
+        return true
     }
 
     override fun setTintList(tint: ColorStateList?) {
-        if (tint == null) {
-            return
-        }
-        updateColors(tint.defaultColor, alpha)
+        // A null tint list clears the tint back to the default
+        // instead of leaving the previous colour in place.
+        tintColor = tint?.defaultColor ?: Color.BLACK
+        updateColors()
     }
 
-    private fun updateColors(tintColor: Int, alpha: Int) {
-        wavePaint.color = tintColor.withAlpha(alpha / 255f)
-        linePaint.color = tintColor.withAlpha((DISABLED_ALPHA * (alpha / 255f)) / 255f)
+    override fun isStateful(): Boolean = true
+
+    override fun onStateChange(state: IntArray): Boolean {
+        // The SeekBar forwards its drawable state here; dim the wave
+        // and inactive track when disabled, like the other styles.
+        val enabled = android.R.attr.state_enabled in state
+        if (enabled == stateEnabled) {
+            return false
+        }
+        stateEnabled = enabled
+        updateColors()
+        return true
+    }
+
+    private fun updateColors() {
+        // Multiply every alpha factor (tint's own alpha, drawable alpha,
+        // disabled state) instead of replacing it, so a translucent or
+        // transparent tint does not come back opaque.
+        val stateAlpha = if (stateEnabled) 1f else DISABLED_STATE_ALPHA
+        val baseAlpha = Color.alpha(tintColor) / 255f *
+            (drawableAlpha / 255f) * stateAlpha
+        wavePaint.color = tintColor.withAlpha(baseAlpha)
+        linePaint.color = tintColor.withAlpha(baseAlpha * DISABLED_ALPHA / 255f)
+        invalidateSelf()
     }
 
     fun constrain(amount: Float, low: Float, high: Float): Float {
         return if (amount < low) low else if (amount > high) high else amount
     }
 
-    private fun lerp(start: Float, stop: Float, amount: Float): Float {
-        return start + (stop - start) * amount
-    }
-
-    /**
-     * Returns the interpolation scalar (s) that satisfies the equation: `value = `[ ][.lerp]`(a, b, s)`
-     *
-     *
-     * If `a == b`, then this function will return 0.
-     */
-    fun lerpInv(a: Float, b: Float, value: Float): Float {
+    private fun lerpInv(a: Float, b: Float, value: Float): Float {
         return if (a != b) (value - a) / (b - a) else 0.0f
     }
 

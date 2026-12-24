@@ -48,7 +48,7 @@ class GradientPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragme
     private val binding get() = _binding!!
 
     override val musicSlider: MusicSlider?
-        get() = binding.progressSlider
+        get() = _binding?.progressSlider
 
     override val repeatButton: MaterialButton
         get() = binding.repeatButton

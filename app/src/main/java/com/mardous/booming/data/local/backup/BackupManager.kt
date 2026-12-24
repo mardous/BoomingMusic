@@ -52,6 +52,7 @@ import com.mardous.booming.util.FileTypeVerifier
 import com.mardous.booming.util.FileUtil
 import com.mardous.booming.util.m3u.M3UWriter
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.koin.core.component.get
@@ -527,11 +528,25 @@ class BackupManager(
         entry: ZipEntry,
         metadata: BackupMetadata,
         packageInfo: PackageInfo? = null
-    ) = withContext(IO) {
-        try {
-            val preferenceBackup = zipFile.getInputStream(entry).use { stream ->
-                json.decodeFromString<PreferenceBackup>(stream.bufferedReader().use { it.readText() })
+    ): Boolean {
+        // Parse on IO, but apply the preferences on the main thread:
+        // applying fires OnSharedPreferenceChangeListeners
+        // synchronously, and those touch views (e.g. swapping the
+        // progress bar style), which must not happen off-main.
+        val preferenceBackup = try {
+            withContext(IO) {
+                zipFile.getInputStream(entry).use { stream ->
+                    json.decodeFromString<PreferenceBackup>(
+                        stream.bufferedReader().use { it.readText() }
+                    )
+                }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error restoring settings", e)
+            return false
+        }
+        return withContext(Main) {
+        try {
             if (preferenceBackup.prefs.isNotEmpty()) {
                 for ((preferenceName, contents) in preferenceBackup.prefs) {
                     val appPackageName = packageInfo?.packageName
@@ -578,6 +593,7 @@ class BackupManager(
         } catch (e: Exception) {
             Log.e(TAG, "Error restoring settings", e)
             false
+        }
         }
     }
 

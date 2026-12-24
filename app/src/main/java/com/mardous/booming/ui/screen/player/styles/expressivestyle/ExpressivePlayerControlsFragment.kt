@@ -30,8 +30,8 @@ class ExpressivePlayerControlsFragment : AbsPlayerControlsFragment(R.layout.frag
     private var _binding: FragmentExpressivePlayerPlaybackControlsBinding? = null
     private val binding get() = _binding!!
 
-    override val musicSlider: MusicSlider
-        get() = binding.progressSlider
+    override val musicSlider: MusicSlider?
+        get() = _binding?.progressSlider
 
     override val songCurrentProgress: TextView
         get() = binding.songCurrentProgress

@@ -52,7 +52,7 @@ class M3PlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragment_m3_
         get() = binding.playPauseButton
 
     override val musicSlider: MusicSlider?
-        get() = binding.progressSlider
+        get() = _binding?.progressSlider
 
     override val repeatButton: MaterialButton
         get() = binding.repeatButton

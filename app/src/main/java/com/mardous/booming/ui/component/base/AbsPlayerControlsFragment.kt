@@ -42,6 +42,7 @@ import com.mardous.booming.core.model.action.NowPlayingAction
 import com.mardous.booming.core.model.player.PlayerColorScheme
 import com.mardous.booming.core.model.player.PlayerTintTarget
 import com.mardous.booming.core.model.player.ProgressState
+import com.mardous.booming.core.model.theme.NowPlayingScreen
 import com.mardous.booming.data.model.Song
 import com.mardous.booming.extensions.getShapeAppearanceModel
 import com.mardous.booming.extensions.launchAndRepeatWithViewLifecycle
@@ -59,6 +60,7 @@ import com.mardous.booming.util.NOW_PLAYING_EXTRA_INFO
 import com.mardous.booming.util.PREFER_ALBUM_ARTIST_NAME
 import com.mardous.booming.util.Preferences
 import com.mardous.booming.util.PROGRESS_BAR_STYLE
+import com.mardous.booming.util.SQUIGGLY_SEEK_BAR
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -106,6 +108,12 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
 
     private var isShown = false
 
+    // Song the current drag started on; a seek is only committed if
+    // the same song is still playing when the drag ends (the song
+    // may auto-advance mid-drag, and the dragged position would
+    // otherwise seek the new song, possibly past its end).
+    private var dragSongId: Long? = null
+
     override fun onAttach(context: Context) {
         super.onAttach(context)
         playerFragment = parentFragment as? AbsPlayerFragment
@@ -145,7 +153,7 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
         viewLifecycleOwner.launchAndRepeatWithViewLifecycle {
             playerViewModel.isPlayingFlow.collect { isPlaying ->
                 onUpdatePlayPause(isPlaying)
-                musicSlider?.animateSquigglyProgress = isPlaying
+                musicSlider?.animateSquigglyProgress = isPlaying && isSliderVisible
             }
         }
         viewLifecycleOwner.launchAndRepeatWithViewLifecycle {
@@ -189,6 +197,12 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
 
     override fun onResume() {
         super.onResume()
+        // The progress style may have changed while paused (Settings,
+        // backup restore) without the preference listener reaching
+        // us; re-read it instead of showing the stale style.
+        musicSlider?.setProgressBarStyle(Preferences.progressBarStyle)
+        musicSlider?.animateSquigglyProgress =
+            playerViewModel.isPlaying && isSliderVisible
         val isShown = (activity as? MainActivity)?.panelState == STATE_EXPANDED
         if (isShown && playerAnimator?.isPrepared == true) {
             onShow()
@@ -245,17 +259,28 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
                 }
             }
 
-            override fun onStartTrackingTouch(slider: MusicSlider) {}
+            override fun onStartTrackingTouch(slider: MusicSlider) {
+                dragSongId = playerViewModel.currentSong.id
+            }
 
             override fun onStopTrackingTouch(slider: MusicSlider) {
-                playerViewModel.seekTo(slider.value.toLong())
+                val startedOn = dragSongId
+                dragSongId = null
+                // Keyboard/TalkBack commits have no drag start and
+                // always apply to the current song.
+                if (startedOn == null || startedOn == playerViewModel.currentSong.id) {
+                    playerViewModel.seekTo(slider.value.toLong())
+                }
             }
         })
     }
 
     private fun onUpdateSlider(progress: Long, total: Long) {
-        musicSlider?.valueTo = total.toInt()
-        musicSlider?.value = progress.toInt()
+        // Clamp instead of overflowing Int for media longer than
+        // ~24.8 days; a negative/unset duration collapses to 0.
+        val totalClamped = total.coerceIn(0L, Int.MAX_VALUE.toLong())
+        musicSlider?.valueTo = totalClamped.toInt()
+        musicSlider?.value = progress.coerceIn(0L, totalClamped).toInt()
         songCurrentProgress?.text = progress.asReadableDuration()
         songTotalTime?.text = if (Preferences.preferRemainingTime) {
             (total - progress).coerceAtLeast(0L).asReadableDuration()
@@ -302,8 +327,15 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
     /**
      * Called to notify that the player has been expanded.
      */
+    // Peek keeps its controls (and slider) visible while collapsed;
+    // every other style's slider is offscreen then, so its wave
+    // redraw loop should not run.
+    private val isSliderVisible: Boolean
+        get() = isShown || Preferences.nowPlayingScreen == NowPlayingScreen.Peek
+
     internal open fun onShow() {
         isShown = true
+        musicSlider?.animateSquigglyProgress = playerViewModel.isPlaying
         playerAnimator?.start()
         setMarquee(songTitleView, songArtistView, songInfoView, marquee = true)
     }
@@ -312,6 +344,11 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
      * Called to notify that the player has been collapsed.
      */
     internal open fun onHide() {
+        // Stop the squiggly redraw loop while the panel is collapsed
+        // offscreen; onShow restores it from the playing state.
+        if (Preferences.nowPlayingScreen != NowPlayingScreen.Peek) {
+            musicSlider?.animateSquigglyProgress = false
+        }
         playerAnimator?.prepare()
         setMarquee(songTitleView, songArtistView, songInfoView, marquee = false)
         isShown = false
@@ -343,14 +380,18 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
+        if (view == null) return
         when (key) {
             ANIMATE_PLAYER_CONTROL -> {
                 isControlAnimationEnabled = sharedPreferences.getBoolean(key, true)
                 onControlAnimationStateChanged(isControlAnimationEnabled)
             }
-            PROGRESS_BAR_STYLE -> {
+            PROGRESS_BAR_STYLE, SQUIGGLY_SEEK_BAR -> {
+                // Reading progressBarStyle also migrates/honours a
+                // legacy-switch change from a backup restore.
                 musicSlider?.setProgressBarStyle(Preferences.progressBarStyle)
-                musicSlider?.animateSquigglyProgress = playerViewModel.isPlaying
+                musicSlider?.animateSquigglyProgress =
+                    playerViewModel.isPlaying && isSliderVisible
             }
             ENABLE_SCROLLING_TEXT -> {
                 val marquee = sharedPreferences.getBoolean(key, false)
