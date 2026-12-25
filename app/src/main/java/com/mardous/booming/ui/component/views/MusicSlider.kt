@@ -762,17 +762,18 @@ class MusicSlider @JvmOverloads constructor(
     // The touch halo is disabled in every style, which also removed
     // the only keyboard-focus indication (Flat has no visible thumb
     // at all). Draw an outline around the bar while the internal
-    // view has input focus, and a ring at the progress point while
-    // Flat is pressed, so D-pad/keyboard users can see where they are.
+    // view has input focus, so D-pad/keyboard users can see where
+    // they are. Touch must never show a ring/halo at the thumb:
+    // scrubbing Flat used to draw a pressed-state circle there, and
+    // a touch can also leave the view focused, so the outline is
+    // suppressed in touch mode as well.
     private val focusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
     }
 
     private fun drawFocusIndicator(canvas: Canvas) {
         val view = internalView ?: return
-        val focused = view.hasFocus()
-        val pressedFlat = style == ProgressBarStyle.Flat && view.isPressed
-        if (!focused && !pressedFlat) return
+        if (!view.hasFocus() || view.isInTouchMode) return
         val density = resources.displayMetrics.density
         val baseColor = currentColor
         focusPaint.color = if (Color.alpha(baseColor) == 0) {
@@ -781,31 +782,15 @@ class MusicSlider @JvmOverloads constructor(
             baseColor.withAlpha(0.7f * Color.alpha(baseColor) / 255f)
         }
         focusPaint.strokeWidth = 2f * density
-        if (focused) {
-            val inset = focusPaint.strokeWidth
-            val rect = RectF(
-                view.left + inset,
-                view.top + inset,
-                view.right - inset,
-                view.bottom - inset
-            )
-            val radius = (view.height / 2f).coerceAtLeast(0f)
-            canvas.drawRoundRect(rect, radius, radius, focusPaint)
-        }
-        if (pressedFlat) {
-            val slider = slider ?: return
-            if (slider.trackWidth <= 0) return
-            val fraction = if (rangeLength == 0L) {
-                0f
-            } else {
-                ((progressValue.toLong() - rangeMin) / rangeLength.toFloat())
-                    .coerceIn(0f, 1f)
-            }
-            val x = slider.left + slider.trackSidePadding +
-                fraction * slider.trackWidth
-            val y = slider.top + slider.height / 2f
-            canvas.drawCircle(x, y, 10f * density, focusPaint)
-        }
+        val inset = focusPaint.strokeWidth
+        val rect = RectF(
+            view.left + inset,
+            view.top + inset,
+            view.right - inset,
+            view.bottom - inset
+        )
+        val radius = (view.height / 2f).coerceAtLeast(0f)
+        canvas.drawRoundRect(rect, radius, radius, focusPaint)
     }
 
     /**
