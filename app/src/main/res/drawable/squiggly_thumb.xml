@@ -6,6 +6,6 @@
     <corners
         android:radius="2.5dp"/>
     <size
-        android:height="20dp"
+        android:height="36dp"
         android:width="5dp" />
 </shape>

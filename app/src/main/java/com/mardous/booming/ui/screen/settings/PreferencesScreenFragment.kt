@@ -121,6 +121,12 @@ class AppearancePreferencesFragment : PreferenceScreenFragment() {
 
 class NowPlayingPreferencesFragment : PreferenceScreenFragment() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        // Run the progress-bar style migration/normalisation before
+        // the ListPreference inflates, so opening Settings first
+        // (before the player ever reads the style) cannot write the
+        // XML default over a legacy squiggly choice, and the summary
+        // shows the migrated value instead of "Not set".
+        Preferences.progressBarStyle
         addPreferencesFromResource(R.xml.preferences_screen_now_playing)
     }
 }

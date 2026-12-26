@@ -18,6 +18,7 @@
 package com.mardous.booming.ui.screen.other
 
 import android.annotation.SuppressLint
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.text.style.ForegroundColorSpan
 import android.view.GestureDetector
@@ -28,6 +29,7 @@ import androidx.fragment.app.Fragment
 import coil3.request.Disposable
 import com.mardous.booming.R
 import com.mardous.booming.coil.songImage
+import com.mardous.booming.core.model.player.ProgressBarStyle
 import com.mardous.booming.core.model.player.ProgressState
 import com.mardous.booming.core.model.theme.NowPlayingButtonStyle
 import com.mardous.booming.databinding.FragmentMiniPlayerBinding
@@ -39,7 +41,9 @@ import com.mardous.booming.ui.component.base.SkipButtonTouchHandler
 import com.mardous.booming.ui.component.base.SkipButtonTouchHandler.Companion.DIRECTION_NEXT
 import com.mardous.booming.ui.component.base.SkipButtonTouchHandler.Companion.DIRECTION_PREVIOUS
 import com.mardous.booming.ui.screen.player.PlayerViewModel
+import com.mardous.booming.util.PROGRESS_BAR_STYLE
 import com.mardous.booming.util.Preferences
+import com.mardous.booming.util.SQUIGGLY_SEEK_BAR
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
@@ -47,7 +51,8 @@ import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import kotlin.math.abs
 
 class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
-    View.OnClickListener, SkipButtonTouchHandler.Callback {
+    View.OnClickListener, SkipButtonTouchHandler.Callback,
+    SharedPreferences.OnSharedPreferenceChangeListener {
 
     private val playerViewModel: PlayerViewModel by activityViewModel()
 
@@ -87,8 +92,25 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             ) { progress, duration -> ProgressState(progress, duration) }
                 .filter { progress -> progress.mayUpdateUI }
                 .collectLatest {
-                    binding.progressBar.max = it.total.toInt()
-                    binding.progressBar.setProgressCompat(it.progress.toInt(), true)
+                    // The indicator works in Int units: keep exact
+                    // milliseconds for normal media, but scale very
+                    // long media (> ~24.8 days) to a fixed unit count
+                    // instead of clamping, which pinned the ring at
+                    // full for the rest of the track. A negative/unset
+                    // duration collapses to 0.
+                    val total = it.total.coerceAtLeast(0L)
+                    if (total <= Int.MAX_VALUE.toLong()) {
+                        binding.progressBar.max = total.toInt()
+                        binding.progressBar.setProgressCompat(
+                            it.progress.coerceIn(0L, total).toInt(), true
+                        )
+                    } else {
+                        val units = 100_000
+                        binding.progressBar.max = units
+                        val scaled = (it.progress.coerceIn(0L, total).toDouble() /
+                            total.toDouble() * units).toInt()
+                        binding.progressBar.setProgressCompat(scaled, true)
+                    }
                 }
         }
         viewLifecycleOwner.launchAndRepeatWithViewLifecycle {
@@ -101,8 +123,21 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         setupImageStyle()
         setUpButtons()
         setUpProgressStyle()
+        Preferences.registerOnSharedPreferenceChangeListener(this)
         view.setOnTouchListener { _, event ->
             Preferences.miniPlayerSwipeToSkip && flingPlayBackController.onTouchEvent(event)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The progress style may have changed while this fragment was
+        // paused (e.g. in Settings, where the preference-change listener
+        // in the activity is not guaranteed to reach us); re-read it
+        // instead of showing the stale wavy/flat state until the next
+        // play/pause change.
+        if (_binding != null) {
+            setUpProgressStyle()
         }
     }
 
@@ -119,10 +154,35 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         binding.actionPlayPause.setOnClickListener(this)
     }
 
+    // Gap between the ring's active arc and its track, as inflated
+    // from the expressive style; captured before first use so the
+    // Default style can remove it and Flat/Squiggly can restore it.
+    private var expressiveGapSize: Int? = null
+
     fun setUpProgressStyle() {
-        val isWavy = playerViewModel.isPlaying && Preferences.squigglySeekBar
-        binding.progressBar.setAnimatedWave(isWavy)
-        binding.progressBar.setWavy(isWavy)
+        val currentBinding = _binding ?: return
+        val style = Preferences.progressBarStyle
+        val isWavy = playerViewModel.isPlaying &&
+            style == ProgressBarStyle.Squiggly
+        currentBinding.progressBar.setAnimatedWave(isWavy)
+        currentBinding.progressBar.setWavy(isWavy)
+        // Flat must not look identical to Default here: like the
+        // player bar, Flat keeps the gap between the active arc and
+        // the track, while Default is a continuous ring.
+        val gap = expressiveGapSize
+            ?: currentBinding.progressBar.indicatorTrackGapSize
+                .also { expressiveGapSize = it }
+        currentBinding.progressBar.indicatorTrackGapSize =
+            if (style == ProgressBarStyle.Default) 0 else gap
+    }
+
+    override fun onSharedPreferenceChanged(
+        sharedPreferences: SharedPreferences,
+        key: String?
+    ) {
+        if (key == PROGRESS_BAR_STYLE || key == SQUIGGLY_SEEK_BAR) {
+            setUpProgressStyle()
+        }
     }
 
     fun setupButtonStyle() {
@@ -163,16 +223,18 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     }
 
     override fun onDestroyView() {
+        Preferences.unregisterOnSharedPreferenceChangeListener(this)
         disposable?.dispose()
         super.onDestroyView()
         _binding = null
     }
 
     private fun updatePlayPause(isPlaying: Boolean, buttonStyle: NowPlayingButtonStyle) {
+        val currentBinding = _binding ?: return
         if (isPlaying) {
-            binding.actionPlayPause.setIconResource(buttonStyle.pause)
+            currentBinding.actionPlayPause.setIconResource(buttonStyle.pause)
         } else {
-            binding.actionPlayPause.setIconResource(buttonStyle.play)
+            currentBinding.actionPlayPause.setIconResource(buttonStyle.play)
         }
         setUpProgressStyle()
     }

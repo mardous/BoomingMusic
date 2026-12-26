@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flat Material 3 Expressive LinearProgressIndicator style, still seekable:
+     rounded track at exactly the default bar thickness (no hardcoded height), a clear
+     empty gap in the middle (thumb is invisible, like the progress indicator
+     which has no thumb), fully rounded track ends facing the gap, and a dot
+     at the end. The Slider only handles touch; MusicSlider draws the
+     track itself (drawFlatTrack) so the active bar's round head grows
+     gradually from the left edge and merges over the end dot, which is
+     drawn under the active bar, like the progress indicator.
+     thumbTrackGapSize is half the middle gap (4dp, so 8dp total).
+     Player layouts may override
+     thumb/track height via MusicSlider attrs, same as the default style. -->
+<com.google.android.material.slider.Slider
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="48dp"
+    android:background="@null"
+    app:haloColor="@android:color/transparent"
+    app:haloRadius="0dp"
+    app:labelBehavior="gone"
+    app:thumbTint="@android:color/transparent"
+    app:thumbTrackGapSize="4dp"
+    app:thumbWidth="4dp"
+    app:trackStopIndicatorSize="8dp" />

@@ -34,6 +34,7 @@ import com.mardous.booming.core.model.action.SongClickBehavior
 import com.mardous.booming.core.model.player.MetadataField
 import com.mardous.booming.core.model.player.PlayerColorSchemeMode
 import com.mardous.booming.core.model.player.PlayerTransition
+import com.mardous.booming.core.model.player.ProgressBarStyle
 import com.mardous.booming.core.model.shuffle.GroupShuffleMode
 import com.mardous.booming.core.model.theme.AppTheme
 import com.mardous.booming.core.model.theme.NowPlayingScreen
@@ -178,8 +179,75 @@ object Preferences : KoinComponent {
     val adaptiveControls: Boolean
         get() = preferences.getBoolean(ADAPTIVE_CONTROLS, false)
 
+    // Legacy squiggly on/off switch, kept in sync with
+    // progressBarStyle (see below) so downgrading to a build that
+    // only knows this switch keeps the wavy bar, and toggling it
+    // there is honoured again after re-upgrading. Read defensively:
+    // a hand-edited backup with the wrong type must not crash-loop
+    // every launch.
     val squigglySeekBar: Boolean
-        get() = preferences.getBoolean(SQUIGGLY_SEEK_BAR, false)
+        get() = (preferences.all[SQUIGGLY_SEEK_BAR] as? Boolean) ?: false
+
+    var progressBarStyle: ProgressBarStyle
+        get() {
+            // Raw stored value, type-checked: a wrong-typed value
+            // from a hand-edited backup is dropped instead of
+            // crashing the getter (and Settings) on every launch.
+            val all = preferences.all
+            val rawStored = all[PROGRESS_BAR_STYLE]
+            val stored = ProgressBarStyle.fromStored(rawStored as? String)
+            // Nullable on purpose: a missing or wrong-typed legacy
+            // value (hand-edited backup) is "unknown", not false.
+            // Treating it as false made it look like the switch had
+            // been turned off outside this build, which overwrote a
+            // stored Squiggly/Flat choice with Default below.
+            val legacy = all[SQUIGGLY_SEEK_BAR] as? Boolean
+            val legacySynced = all[PROGRESS_BAR_STYLE_LEGACY_SYNCED] as? Boolean
+            // The legacy switch was changed outside this build
+            // (downgrade toggle, or a backup restoring only the old
+            // key) when it no longer matches the value we last
+            // synced; honour it over the stored style.
+            val legacyChangedOutside =
+                legacy != null && legacySynced != null && legacy != legacySynced
+            val style = when {
+                legacyChangedOutside ->
+                    if (legacy == true) ProgressBarStyle.Squiggly
+                    else ProgressBarStyle.Default
+                stored != null -> stored
+                // First run / migration: no (valid) style stored yet,
+                // derive it from the legacy switch. An explicit
+                // stored choice always wins over the switch.
+                legacy == true -> ProgressBarStyle.Squiggly
+                else -> ProgressBarStyle.Default
+            }
+            // Persist the canonical key, keep the legacy switch in
+            // sync, and remember the synced legacy value. Writes
+            // happen only when something actually differs, so the
+            // common read path has no side effects (and does not
+            // fire preference listeners during view inflation).
+            val canonical = style.key
+            val legacyForStyle = style == ProgressBarStyle.Squiggly
+            if (rawStored != canonical || legacy != legacyForStyle ||
+                legacySynced != legacyForStyle
+            ) {
+                preferences.edit {
+                    putString(PROGRESS_BAR_STYLE, canonical)
+                    putBoolean(SQUIGGLY_SEEK_BAR, legacyForStyle)
+                    putBoolean(PROGRESS_BAR_STYLE_LEGACY_SYNCED, legacyForStyle)
+                }
+            }
+            return style
+        }
+        set(value) {
+            preferences.edit {
+                putString(PROGRESS_BAR_STYLE, value.key)
+                putBoolean(SQUIGGLY_SEEK_BAR, value == ProgressBarStyle.Squiggly)
+                putBoolean(
+                    PROGRESS_BAR_STYLE_LEGACY_SYNCED,
+                    value == ProgressBarStyle.Squiggly
+                )
+            }
+        }
 
     val swipeDownToDismiss: Boolean
         get() = preferences.getBoolean(SWIPE_DOWN_TO_DISMISS, false)
@@ -556,6 +624,8 @@ const val OPEN_ON_PLAY = "open_on_play"
 const val ADD_EXTRA_CONTROLS = "add_extra_controls"
 const val ADAPTIVE_CONTROLS = "adaptive_controls"
 const val SQUIGGLY_SEEK_BAR = "squiggly_seek_bar"
+const val PROGRESS_BAR_STYLE = "progress_bar_style"
+const val PROGRESS_BAR_STYLE_LEGACY_SYNCED = "progress_bar_style_legacy_synced"
 const val SWIPE_DOWN_TO_DISMISS = "swipe_down_to_dismiss"
 const val LYRICS_ON_COVER = "lyrics_on_cover"
 const val SWIPE_ON_COVER = "swipe_on_cover"
