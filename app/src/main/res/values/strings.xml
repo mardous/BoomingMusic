@@ -805,6 +805,7 @@
     <string name="squiggly_seek_bar_title">Squiggly seek bar</string>
     <string name="squiggly_seek_bar_summary">Enable a wavy seek bar instead of the default slider.</string>
     <string name="progress_bar_style_title">Progress bar style</string>
+    <string name="playback_progress">Playback progress</string>
     <string name="progress_bar_style_default">Default</string>
     <string name="progress_bar_style_flat">Flat</string>
     <string name="progress_bar_style_squiggly">Squiggly</string>
