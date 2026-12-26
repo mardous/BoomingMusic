@@ -92,13 +92,25 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             ) { progress, duration -> ProgressState(progress, duration) }
                 .filter { progress -> progress.mayUpdateUI }
                 .collectLatest {
-                    // Clamp instead of overflowing Int on very long
-                    // media; negative/unset duration collapses to 0.
-                    val total = it.total.coerceIn(0L, Int.MAX_VALUE.toLong())
-                    binding.progressBar.max = total.toInt()
-                    binding.progressBar.setProgressCompat(
-                        it.progress.coerceIn(0L, total).toInt(), true
-                    )
+                    // The indicator works in Int units: keep exact
+                    // milliseconds for normal media, but scale very
+                    // long media (> ~24.8 days) to a fixed unit count
+                    // instead of clamping, which pinned the ring at
+                    // full for the rest of the track. A negative/unset
+                    // duration collapses to 0.
+                    val total = it.total.coerceAtLeast(0L)
+                    if (total <= Int.MAX_VALUE.toLong()) {
+                        binding.progressBar.max = total.toInt()
+                        binding.progressBar.setProgressCompat(
+                            it.progress.coerceIn(0L, total).toInt(), true
+                        )
+                    } else {
+                        val units = 100_000
+                        binding.progressBar.max = units
+                        val scaled = (it.progress.coerceIn(0L, total).toDouble() /
+                            total.toDouble() * units).toInt()
+                        binding.progressBar.setProgressCompat(scaled, true)
+                    }
                 }
         }
         viewLifecycleOwner.launchAndRepeatWithViewLifecycle {
@@ -142,12 +154,26 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         binding.actionPlayPause.setOnClickListener(this)
     }
 
+    // Gap between the ring's active arc and its track, as inflated
+    // from the expressive style; captured before first use so the
+    // Default style can remove it and Flat/Squiggly can restore it.
+    private var expressiveGapSize: Int? = null
+
     fun setUpProgressStyle() {
         val currentBinding = _binding ?: return
+        val style = Preferences.progressBarStyle
         val isWavy = playerViewModel.isPlaying &&
-            Preferences.progressBarStyle == ProgressBarStyle.Squiggly
+            style == ProgressBarStyle.Squiggly
         currentBinding.progressBar.setAnimatedWave(isWavy)
         currentBinding.progressBar.setWavy(isWavy)
+        // Flat must not look identical to Default here: like the
+        // player bar, Flat keeps the gap between the active arc and
+        // the track, while Default is a continuous ring.
+        val gap = expressiveGapSize
+            ?: currentBinding.progressBar.indicatorTrackGapSize
+                .also { expressiveGapSize = it }
+        currentBinding.progressBar.indicatorTrackGapSize =
+            if (style == ProgressBarStyle.Default) 0 else gap
     }
 
     override fun onSharedPreferenceChanged(

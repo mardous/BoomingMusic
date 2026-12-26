@@ -186,43 +186,38 @@ object Preferences : KoinComponent {
     // a hand-edited backup with the wrong type must not crash-loop
     // every launch.
     val squigglySeekBar: Boolean
-        get() = try {
-            preferences.getBoolean(SQUIGGLY_SEEK_BAR, false)
-        } catch (e: ClassCastException) {
-            preferences.edit { remove(SQUIGGLY_SEEK_BAR) }
-            false
-        }
+        get() = (preferences.all[SQUIGGLY_SEEK_BAR] as? Boolean) ?: false
 
     var progressBarStyle: ProgressBarStyle
         get() {
             // Raw stored value, type-checked: a wrong-typed value
             // from a hand-edited backup is dropped instead of
             // crashing the getter (and Settings) on every launch.
-            val rawStored = preferences.all[PROGRESS_BAR_STYLE]
+            val all = preferences.all
+            val rawStored = all[PROGRESS_BAR_STYLE]
             val stored = ProgressBarStyle.fromStored(rawStored as? String)
-            val legacy = squigglySeekBar
-            val legacySynced = try {
-                if (preferences.contains(PROGRESS_BAR_STYLE_LEGACY_SYNCED)) {
-                    preferences.getBoolean(PROGRESS_BAR_STYLE_LEGACY_SYNCED, legacy)
-                } else {
-                    null
-                }
-            } catch (e: ClassCastException) {
-                null
-            }
+            // Nullable on purpose: a missing or wrong-typed legacy
+            // value (hand-edited backup) is "unknown", not false.
+            // Treating it as false made it look like the switch had
+            // been turned off outside this build, which overwrote a
+            // stored Squiggly/Flat choice with Default below.
+            val legacy = all[SQUIGGLY_SEEK_BAR] as? Boolean
+            val legacySynced = all[PROGRESS_BAR_STYLE_LEGACY_SYNCED] as? Boolean
             // The legacy switch was changed outside this build
             // (downgrade toggle, or a backup restoring only the old
             // key) when it no longer matches the value we last
             // synced; honour it over the stored style.
-            val legacyChangedOutside = legacySynced != null && legacy != legacySynced
+            val legacyChangedOutside =
+                legacy != null && legacySynced != null && legacy != legacySynced
             val style = when {
                 legacyChangedOutside ->
-                    if (legacy) ProgressBarStyle.Squiggly else ProgressBarStyle.Default
+                    if (legacy == true) ProgressBarStyle.Squiggly
+                    else ProgressBarStyle.Default
                 stored != null -> stored
                 // First run / migration: no (valid) style stored yet,
                 // derive it from the legacy switch. An explicit
                 // stored choice always wins over the switch.
-                legacy -> ProgressBarStyle.Squiggly
+                legacy == true -> ProgressBarStyle.Squiggly
                 else -> ProgressBarStyle.Default
             }
             // Persist the canonical key, keep the legacy switch in

@@ -21,6 +21,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.SeekBar
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import androidx.core.content.withStyledAttributes
 import com.google.android.material.slider.Slider
@@ -80,16 +81,18 @@ class MusicSlider @JvmOverloads constructor(
 
     // Authoritative range/progress/colour, kept on the wrapper instead
     // of being read back from whichever internal view happens to be
-    // inflated. The internal Slider works in Float units (and is
-    // scaled down for very long media, see internalRange), the
-    // SeekBar in Int units, and Flat's tints are transparent, so
-    // reading state back from them lost or distorted values on
-    // detach, style switch and for zero/negative durations.
+    // inflated. The wrapper works in Long milliseconds so media
+    // longer than ~24.8 days (Int.MAX_VALUE ms) stays seekable; the
+    // internal Slider (Float units) and SeekBar (Int units) are both
+    // scaled down for very long media, see internalRange. Flat's
+    // tints are transparent, so reading state back from the internal
+    // views lost or distorted values on detach, style switch and for
+    // zero/negative durations.
     // hasExplicitColor distinguishes "no colour set yet, use the
     // theme colour" from a deliberately transparent colour.
-    private var rangeMin: Int = 0
-    private var rangeMax: Int = 0
-    private var progressValue: Int = 0
+    private var rangeMin: Long = 0L
+    private var rangeMax: Long = 0L
+    private var progressValue: Long = 0L
     private var colorValue: Int = Color.TRANSPARENT
     private var hasExplicitColor: Boolean = false
 
@@ -102,8 +105,8 @@ class MusicSlider @JvmOverloads constructor(
     // whether the gesture was cancelled or the range changed under it
     // (song auto-advanced mid-drag). A cancelled/invalidated drag
     // must not commit a seek.
-    private var dragStartValue: Int = 0
-    private var dragStartRangeMax: Int = 0
+    private var dragStartValue: Long = 0L
+    private var dragStartRangeMax: Long = 0L
     private var dragCancelled: Boolean = false
 
     // Label for the internal view, kept here so it survives the internal
@@ -127,10 +130,14 @@ class MusicSlider @JvmOverloads constructor(
     var isTrackingTouch: Boolean = false
         private set
 
-    // Value of the last seek committed through onStopTrackingTouch, used
-    // to de-duplicate the posted keyboard/accessibility commit below
-    // against a touch commit for the same position.
-    private var lastCommittedValue: Int? = null
+    // Generation of the latest posted keyboard/accessibility commit.
+    // TalkBack scrolls fire no onStopTrackingTouch, so their commit is
+    // posted; only the newest posted commit may run, and any touch
+    // drag, keyboard commit or detach invalidates older ones. This
+    // replaces de-duplicating by value, which wrongly ignored a
+    // TalkBack seek back to the last committed position and could
+    // commit whatever position playback had moved to in the meantime.
+    private var accessibilityCommitToken: Int = 0
 
     var currentColor: Int
         set(value) {
@@ -188,7 +195,7 @@ class MusicSlider @JvmOverloads constructor(
 
     // Range length in wrapper units; 0 for a zero/negative duration.
     private val rangeLength: Long
-        get() = (rangeMax.toLong() - rangeMin.toLong()).coerceAtLeast(0L)
+        get() = (rangeMax - rangeMin).coerceAtLeast(0L)
 
     // Units the internal Material Slider works in. Its value is a
     // Float, which cannot represent every millisecond beyond ~4.66
@@ -199,22 +206,22 @@ class MusicSlider @JvmOverloads constructor(
     private val internalRange: Float
         get() = rangeLength.coerceIn(1L, MAX_INTERNAL_UNITS).toFloat()
 
-    private fun toInternalValue(progress: Int): Float {
+    private fun toInternalValue(progress: Long): Float {
         val length = rangeLength
         if (length == 0L) return 0f
-        val fraction = (progress.toLong() - rangeMin.toLong()).toDouble() / length
+        val fraction = (progress - rangeMin).toDouble() / length
         return (fraction.coerceIn(0.0, 1.0) * internalRange).toFloat()
     }
 
-    private fun fromInternalValue(internal: Float): Int {
+    private fun fromInternalValue(internal: Float): Long {
         val length = rangeLength
         if (length == 0L) return rangeMin
         val fraction = (internal / internalRange).coerceIn(0f, 1f).toDouble()
-        return (rangeMin.toLong() + (fraction * length).roundToLong())
-            .coerceIn(rangeMin.toLong(), rangeMax.toLong()).toInt()
+        return (rangeMin + (fraction * length).roundToLong())
+            .coerceIn(rangeMin, rangeMax)
     }
 
-    var valueFrom: Int
+    var valueFrom: Long
         set(valueFrom) {
             if (isTrackingTouch && valueFrom == rangeMin) return
             rangeMin = valueFrom
@@ -225,7 +232,7 @@ class MusicSlider @JvmOverloads constructor(
         }
         get() = rangeMin
 
-    var valueTo: Int
+    var valueTo: Long
         set(valueTo) {
             if (isTrackingTouch && valueTo == rangeMax) {
                 // Same range re-written during the drag (the controls
@@ -246,7 +253,7 @@ class MusicSlider @JvmOverloads constructor(
         }
         get() = rangeMax
 
-    var value: Int
+    var value: Long
         set(value) {
             val clamped = value.coerceIn(
                 minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax)
@@ -269,15 +276,13 @@ class MusicSlider @JvmOverloads constructor(
     // max, Slider valueFrom < valueTo, value inside the range).
     private fun applyRangeToInternal() {
         seekBar?.let {
-            // SeekBar requires min <= max; a degenerate wrapper range
-            // collapses to a single point instead of throwing.
-            val seekMin = minOf(rangeMin, rangeMax)
-            val seekMax = maxOf(rangeMin, rangeMax)
-            if (seekMax < it.min) it.min = seekMax
-            if (seekMin > it.max) it.max = seekMin
-            it.min = seekMin
-            it.max = seekMax
-            it.progress = progressValue.coerceIn(seekMin, seekMax)
+            // The SeekBar works in the same scaled internal units as
+            // the Slider (0..internalRange), so a Long wrapper range
+            // never overflows its Int min/max.
+            it.min = 0
+            it.max = internalRange.toInt()
+            it.progress = toInternalValue(progressValue).roundToInt()
+                .coerceIn(0, it.max)
         }
         slider?.let {
             // Set valueTo first when growing, valueFrom first when
@@ -301,9 +306,10 @@ class MusicSlider @JvmOverloads constructor(
     }
 
     private fun applyValueToInternal() {
-        seekBar?.progress = progressValue.coerceIn(
-            minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax)
-        )
+        seekBar?.let {
+            it.progress = toInternalValue(progressValue).roundToInt()
+                .coerceIn(0, it.max)
+        }
         slider?.let {
             it.value = toInternalValue(progressValue)
                 .coerceIn(it.valueFrom, it.valueTo)
@@ -322,7 +328,7 @@ class MusicSlider @JvmOverloads constructor(
         val text = if (rangeLength == 0L) {
             null
         } else {
-            "${formatTime(progressValue.toLong() - rangeMin)} of " +
+            "${formatTime(progressValue - rangeMin)} of " +
                 formatTime(rangeLength)
         }
         if (text != lastStateDescription) {
@@ -354,9 +360,9 @@ class MusicSlider @JvmOverloads constructor(
             // render the default style with the XML range/progress.
             context.withStyledAttributes(attrs, R.styleable.MusicSlider) {
                 readSizeAttrs(this)
-                rangeMin = getInt(R.styleable.MusicSlider_android_min, 0)
-                rangeMax = getInt(R.styleable.MusicSlider_android_max, 100)
-                progressValue = getInt(R.styleable.MusicSlider_android_progress, 0)
+                rangeMin = getInt(R.styleable.MusicSlider_android_min, 0).toLong()
+                rangeMax = getInt(R.styleable.MusicSlider_android_max, 100).toLong()
+                progressValue = getInt(R.styleable.MusicSlider_android_progress, 0).toLong()
                     .coerceIn(minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax))
             }
             inflateSliderView(ProgressBarStyle.Default)
@@ -375,9 +381,12 @@ class MusicSlider @JvmOverloads constructor(
                 } else {
                     Preferences.progressBarStyle
                 }
-                rangeMin = getInt(R.styleable.MusicSlider_android_min, 0)
-                rangeMax = getInt(R.styleable.MusicSlider_android_max, 0)
-                progressValue = getInt(R.styleable.MusicSlider_android_progress, rangeMin)
+                rangeMin = getInt(R.styleable.MusicSlider_android_min, 0).toLong()
+                rangeMax = getInt(R.styleable.MusicSlider_android_max, 0).toLong()
+                progressValue = getInt(
+                    R.styleable.MusicSlider_android_progress,
+                    rangeMin.toInt()
+                ).toLong()
                     .coerceIn(minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax))
                 getText(R.styleable.MusicSlider_android_contentDescription)?.let {
                     sliderLabel = it
@@ -400,13 +409,13 @@ class MusicSlider @JvmOverloads constructor(
         ).takeIf { it > 0 } ?: -1
     }
 
-    // The SeekBar's default key increment is 1 unit, i.e. 1ms of song.
-    // Step by 1% of the range, matching the Material Slider keyboard
+    // The SeekBar's default key increment is 1 internal unit. Step by
+    // 1% of the internal range, matching the Material Slider keyboard
     // handling normalised in setupInternalListener.
     private fun updateSeekBarKeyIncrement() {
         seekBar?.let {
             it.keyProgressIncrement =
-                (rangeLength / 100L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                (internalRange / 100f).roundToInt().coerceAtLeast(1)
         }
     }
 
@@ -468,6 +477,9 @@ class MusicSlider @JvmOverloads constructor(
             context.contentResolver.unregisterContentObserver(reduceMotionObserver)
         }
         super.onDetachedFromWindow()
+        // A posted accessibility commit must not fire after detach,
+        // when it would seek from a stale position.
+        accessibilityCommitToken++
         if (isTrackingTouch) {
             // Detaching mid-drag (panel collapse, fragment removal)
             // cancels the touch without onStopTrackingTouch, so commit
@@ -476,9 +488,9 @@ class MusicSlider @JvmOverloads constructor(
             isTrackingTouch = false
             if (dragCancelled) {
                 progressValue = dragStartValue
+                listener?.onTrackingCancelled(this)
             } else {
-                lastCommittedValue = progressValue
-                listener?.onStopTrackingTouch(this)
+                listener?.onSeekCommitted(this, progressValue)
             }
             dragCancelled = false
         }
@@ -498,9 +510,9 @@ class MusicSlider @JvmOverloads constructor(
             putParcelable(KEY_SUPER_STATE, super.onSaveInstanceState())
             putString(KEY_STYLE, style.name)
             putString(KEY_PENDING_STYLE, pendingStyle?.name)
-            putInt(KEY_MIN, rangeMin)
-            putInt(KEY_MAX, rangeMax)
-            putInt(KEY_PROGRESS, progressValue)
+            putLong(KEY_MIN, rangeMin)
+            putLong(KEY_MAX, rangeMax)
+            putLong(KEY_PROGRESS, progressValue)
             putInt(KEY_COLOR, colorValue)
             putBoolean(KEY_HAS_COLOR, hasExplicitColor)
             putBoolean(KEY_ANIMATE, squigglyAnimate)
@@ -519,9 +531,9 @@ class MusicSlider @JvmOverloads constructor(
         super.onRestoreInstanceState(
             bundle.getParcelable<Parcelable>(KEY_SUPER_STATE)
         )
-        rangeMin = bundle.getInt(KEY_MIN, rangeMin)
-        rangeMax = bundle.getInt(KEY_MAX, rangeMax)
-        progressValue = bundle.getInt(KEY_PROGRESS, progressValue)
+        rangeMin = bundle.getLong(KEY_MIN, rangeMin)
+        rangeMax = bundle.getLong(KEY_MAX, rangeMax)
+        progressValue = bundle.getLong(KEY_PROGRESS, progressValue)
             .coerceIn(minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax))
         colorValue = bundle.getInt(KEY_COLOR, colorValue)
         hasExplicitColor = bundle.getBoolean(KEY_HAS_COLOR, hasExplicitColor)
@@ -946,6 +958,8 @@ class MusicSlider @JvmOverloads constructor(
     }
 
     private fun onTrackingStarted() {
+        // A real drag supersedes any posted accessibility commit.
+        accessibilityCommitToken++
         isTrackingTouch = true
         dragStartValue = progressValue
         dragStartRangeMax = rangeMax
@@ -960,7 +974,7 @@ class MusicSlider @JvmOverloads constructor(
         // intercepting the drag fires onStopTrackingTouch just like a
         // release, but must not commit the seek.
         view.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (event.actionMasked == MotionEvent.ACTION_CANCEL && isTrackingTouch) {
                 dragCancelled = true
             }
             false
@@ -981,18 +995,15 @@ class MusicSlider @JvmOverloads constructor(
                 else -> return@setOnKeyListener false
             }
             val step = (rangeLength / 100L).coerceAtLeast(1L)
-            val target = (progressValue.toLong() + direction * step)
-                .coerceIn(
-                    minOf(rangeMin, rangeMax).toLong(),
-                    maxOf(rangeMin, rangeMax).toLong()
-                ).toInt()
+            val target = (progressValue + direction * step)
+                .coerceIn(minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax))
             if (target != progressValue) {
                 progressValue = target
                 applyValueToInternal()
                 updateStateDescription()
                 listener?.onProgressChanged(this, target, true)
-                lastCommittedValue = target
-                listener?.onStopTrackingTouch(this)
+                accessibilityCommitToken++
+                listener?.onSeekCommitted(this, target)
                 invalidate()
             }
             true
@@ -1004,23 +1015,15 @@ class MusicSlider @JvmOverloads constructor(
                 fromUser: Boolean
             ) {
                 if (fromUser) {
-                    progressValue = progress.coerceIn(
-                        minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax)
-                    )
+                    progressValue = fromInternalValue(progress.toFloat())
                     updateStateDescription()
                 }
                 listener?.onProgressChanged(this@MusicSlider, progressValue, fromUser)
                 if (fromUser && !isTrackingTouch) {
                     // TalkBack scroll on the SeekBar, like the Slider
-                    // below, fires no onStopTrackingTouch; commit it
-                    // (de-duplicated against touch/keyboard commits).
-                    val changedValue = progressValue
-                    post {
-                        if (!isTrackingTouch && lastCommittedValue != changedValue) {
-                            lastCommittedValue = changedValue
-                            listener?.onStopTrackingTouch(this@MusicSlider)
-                        }
-                    }
+                    // below, fires no onStopTrackingTouch; commit the
+                    // exact value it chose.
+                    scheduleAccessibilityCommit(progressValue)
                 }
             }
 
@@ -1040,29 +1043,14 @@ class MusicSlider @JvmOverloads constructor(
             }
             if (style == ProgressBarStyle.Flat) invalidate()
             listener?.onProgressChanged(this, mapped, fromUser)
-            if (!fromUser && mapped != lastCommittedValue) {
-                // Playback moved on from the last committed seek, so a
-                // later keyboard step landing on that same value is a
-                // real seek again, not the duplicate guarded against
-                // below.
-                lastCommittedValue = null
-            }
             if (fromUser && !isTrackingTouch) {
                 // TalkBack scroll changes fire no onStopTrackingTouch
                 // on the Material Slider (unlike SeekBar), so the seek
-                // would never commit. Post the commit: if this was
-                // actually the first change of a touch, tracking will
-                // have started by the time it runs (or the touch
-                // commit will already have covered this exact value),
-                // and it is skipped. Keyboard steps commit directly
-                // in the key listener and land on the same value.
-                val changedValue = mapped
-                post {
-                    if (!isTrackingTouch && lastCommittedValue != changedValue) {
-                        lastCommittedValue = changedValue
-                        listener?.onStopTrackingTouch(this)
-                    }
-                }
+                // would never commit. Post the commit of the exact
+                // value chosen: if this was actually the first change
+                // of a touch, tracking starting invalidates the post
+                // and the touch commit covers the drag instead.
+                scheduleAccessibilityCommit(mapped)
             }
         }
         slider?.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
@@ -1076,7 +1064,24 @@ class MusicSlider @JvmOverloads constructor(
         })
     }
 
+    private fun scheduleAccessibilityCommit(value: Long) {
+        // No range (zero/unknown duration): the internal views still
+        // have a minimum range of 1 unit, so a TalkBack scroll would
+        // otherwise commit a seek to 0 and restart the song.
+        if (rangeLength == 0L) return
+        val token = ++accessibilityCommitToken
+        post {
+            if (token == accessibilityCommitToken && !isTrackingTouch) {
+                // Commit the value the user chose, not wherever
+                // playback has moved progressValue to since, and
+                // even if it equals an earlier committed position.
+                listener?.onSeekCommitted(this, value)
+            }
+        }
+    }
+
     private fun onTrackingStopped() {
+        accessibilityCommitToken++
         isTrackingTouch = false
         // Capture the pending style before notifying: if the listener
         // itself changes the style while handling the seek, that
@@ -1085,18 +1090,19 @@ class MusicSlider @JvmOverloads constructor(
         pendingStyle = null
         if (dragCancelled) {
             // Cancelled/invalidated drag: restore the pre-drag
-            // position and commit nothing.
+            // position and commit nothing, but tell the listener so
+            // its drag bookkeeping cannot suppress a later seek.
             dragCancelled = false
             progressValue = dragStartValue.coerceIn(
                 minOf(rangeMin, rangeMax), maxOf(rangeMin, rangeMax)
             )
             applyValueToInternal()
             updateStateDescription()
+            listener?.onTrackingCancelled(this)
         } else {
-            lastCommittedValue = progressValue
             // Seek first, while the dragged value is still current,
             // then apply any style change requested mid-drag.
-            listener?.onStopTrackingTouch(this)
+            listener?.onSeekCommitted(this, progressValue)
         }
         invalidate()
         if (queuedStyle != null && queuedStyle != style) {
@@ -1105,9 +1111,22 @@ class MusicSlider @JvmOverloads constructor(
     }
 
     interface Listener {
-        fun onProgressChanged(slider: MusicSlider, progress: Int, fromUser: Boolean)
+        fun onProgressChanged(slider: MusicSlider, progress: Long, fromUser: Boolean)
         fun onStartTrackingTouch(slider: MusicSlider)
         fun onStopTrackingTouch(slider: MusicSlider)
+
+        /**
+         * A seek to [value] (Long milliseconds) was committed, by
+         * touch release, keyboard step or TalkBack scroll. The value
+         * is the one the user chose, which may no longer be
+         * [MusicSlider.value] if playback moved on in the meantime.
+         */
+        fun onSeekCommitted(slider: MusicSlider, value: Long) {
+            onStopTrackingTouch(slider)
+        }
+
+        /** A drag was cancelled/invalidated and committed nothing. */
+        fun onTrackingCancelled(slider: MusicSlider) = Unit
     }
 
     private companion object {

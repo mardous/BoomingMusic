@@ -20,6 +20,7 @@ package com.mardous.booming.data.local.backup
 import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -51,9 +52,12 @@ import com.mardous.booming.playback.PersistentStorage
 import com.mardous.booming.util.FileTypeVerifier
 import com.mardous.booming.util.FileUtil
 import com.mardous.booming.util.m3u.M3UWriter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import org.koin.core.component.get
 import java.io.File
@@ -529,71 +533,147 @@ class BackupManager(
         metadata: BackupMetadata,
         packageInfo: PackageInfo? = null
     ): Boolean {
-        // Parse on IO, but apply the preferences on the main thread:
-        // applying fires OnSharedPreferenceChangeListeners
-        // synchronously, and those touch views (e.g. swapping the
-        // progress bar style), which must not happen off-main.
-        val preferenceBackup = try {
+        // Everything expensive happens on IO: parsing, validating
+        // (the custom-font check reads the font file) and converting
+        // values, so a malformed backup fails before anything is
+        // applied. Only the in-memory apply runs on the main thread,
+        // because it fires OnSharedPreferenceChangeListeners
+        // synchronously and those touch views (e.g. swapping the
+        // progress bar style); it is chunked with yields so a large
+        // backup cannot freeze the interface, and the synchronous
+        // disk flush (commit) happens back on IO.
+        data class PreparedPrefs(
+            val sharedPrefs: SharedPreferences,
+            val entries: List<Pair<String, Any>>,
+            val removals: List<String>
+        )
+
+        val prepared = try {
             withContext(IO) {
-                zipFile.getInputStream(entry).use { stream ->
+                val preferenceBackup = zipFile.getInputStream(entry).use { stream ->
                     json.decodeFromString<PreferenceBackup>(
                         stream.bufferedReader().use { it.readText() }
                     )
                 }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error restoring settings", e)
-            return false
-        }
-        return withContext(Main) {
-        try {
-            if (preferenceBackup.prefs.isNotEmpty()) {
-                for ((preferenceName, contents) in preferenceBackup.prefs) {
+                if (preferenceBackup.prefs.isEmpty()) {
+                    return@withContext null
+                }
+                val result = mutableListOf<PreparedPrefs>()
+                for ((rawName, contents) in preferenceBackup.prefs) {
                     val appPackageName = packageInfo?.packageName
                     val preferenceName =
                         if (appPackageName != null && metadata.appName != null &&
                             appPackageName != metadata.appName) {
-                            if (preferenceName == "${metadata.appName}_preferences") null else preferenceName
-                        } else preferenceName
-
+                            if (rawName == "${metadata.appName}_preferences") null else rawName
+                        } else rawName
                     if (preferenceName == null) continue
 
-                    val sharedPrefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
-                    val modifiedKeys = mutableSetOf<String>()
+                    val sharedPrefs =
+                        context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
                     val currentKeys = sharedPrefs.all.keys
-                    sharedPrefs.edit(commit = true) {
-                        for ((prefKey, prefValue, prefType) in contents) {
-                            if (prefKey.isEmpty()) continue
-                            if (prefKey == LyricsViewSettings.Key.SELECTED_CUSTOM_FONT) {
-                                if (!isValidFontPath(prefValue)) continue
-                            }
-                            when (prefType) {
-                                PreferenceContent.Type.String -> putString(prefKey, prefValue)
-                                PreferenceContent.Type.Integer -> putInt(prefKey, prefValue.toInt())
-                                PreferenceContent.Type.Long -> putLong(prefKey, prefValue.toLong())
-                                PreferenceContent.Type.Float -> putFloat(prefKey, prefValue.toFloat())
-                                PreferenceContent.Type.Boolean -> putBoolean(prefKey, prefValue.toBoolean())
-                                PreferenceContent.Type.Set -> putStringSet(prefKey, prefValue.split(",").toSet())
-                            }
-                            modifiedKeys.add(prefKey)
+                    val entries = mutableListOf<Pair<String, Any>>()
+                    for ((prefKey, prefValue, prefType) in contents) {
+                        if (prefKey.isEmpty()) continue
+                        if (prefKey == LyricsViewSettings.Key.SELECTED_CUSTOM_FONT &&
+                            !isValidFontPath(prefValue)
+                        ) {
+                            continue
                         }
-                        if (currentKeys.isNotEmpty() && modifiedKeys.isNotEmpty()) {
-                            for (currentKey in currentKeys) {
-                                if (!modifiedKeys.contains(currentKey) &&
-                                    !currentKey.startsWith(STORAGE_GRANT_PREFIX)
-                                ) {
-                                    remove(currentKey)
+                        val value: Any = when (prefType) {
+                            PreferenceContent.Type.String -> prefValue
+                            PreferenceContent.Type.Integer -> prefValue.toInt()
+                            PreferenceContent.Type.Long -> prefValue.toLong()
+                            PreferenceContent.Type.Float -> prefValue.toFloat()
+                            PreferenceContent.Type.Boolean -> prefValue.toBoolean()
+                            PreferenceContent.Type.Set -> prefValue.split(",").toSet()
+                        }
+                        entries.add(prefKey to value)
+                    }
+                    val modifiedKeys = entries.mapTo(mutableSetOf()) { it.first }
+                    val removals = if (currentKeys.isNotEmpty() && modifiedKeys.isNotEmpty()) {
+                        currentKeys.filter {
+                            it !in modifiedKeys && !it.startsWith(STORAGE_GRANT_PREFIX)
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    result.add(PreparedPrefs(sharedPrefs, entries, removals))
+                }
+                result
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error restoring settings", e)
+            return false
+        } ?: return false
+
+        // Once applying starts it runs to completion: cancelling
+        // halfway would leave a half-restored settings set. The
+        // chunks below still yield, so the interface stays alive.
+        return try {
+            withContext(Main + NonCancellable) {
+                // One edit per file at normal sizes, so listeners see
+                // the whole restored state at once; only a very large
+                // backup is chunked, and a throwing listener (e.g. a
+                // wrong-typed value in a hand-edited backup) must not
+                // abort the rest of the restore.
+                fun applyEdit(
+                    sharedPrefs: SharedPreferences,
+                    entries: List<Pair<String, Any>>,
+                    removals: List<String>
+                ) {
+                    try {
+                        sharedPrefs.edit {
+                            for ((prefKey, prefValue) in entries) {
+                                when (prefValue) {
+                                    is String -> putString(prefKey, prefValue)
+                                    is Int -> putInt(prefKey, prefValue)
+                                    is Long -> putLong(prefKey, prefValue)
+                                    is Float -> putFloat(prefKey, prefValue)
+                                    is Boolean -> putBoolean(prefKey, prefValue)
+                                    is Set<*> -> putStringSet(
+                                        prefKey,
+                                        prefValue.filterIsInstance<String>().toSet()
+                                    )
                                 }
                             }
+                            for (key in removals) remove(key)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error applying restored settings", e)
+                    }
+                }
+
+                for ((sharedPrefs, entries, removals) in prepared) {
+                    if (entries.size + removals.size <= 500) {
+                        applyEdit(sharedPrefs, entries, removals)
+                    } else {
+                        for (chunk in entries.chunked(50)) {
+                            applyEdit(sharedPrefs, chunk, emptyList())
+                            yield()
+                        }
+                        for (chunk in removals.chunked(50)) {
+                            applyEdit(sharedPrefs, emptyList(), chunk)
+                            yield()
                         }
                     }
                 }
-                true
-            } else false
+            }
+            // Flush the applied values to disk off the main thread;
+            // an empty commit writes the current in-memory state and
+            // fires no listeners (nothing changed in this edit).
+            withContext(IO + NonCancellable) {
+                for ((sharedPrefs, _, _) in prepared) {
+                    sharedPrefs.edit(commit = true) {}
+                }
+            }
+            true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error restoring settings", e)
             false
-        }
         }
     }
 

@@ -114,6 +114,12 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
     // otherwise seek the new song, possibly past its end).
     private var dragSongId: Long? = null
 
+    // Song a keyboard/TalkBack change belonged to, recorded when the
+    // change fires. Their commit is posted, so without this an
+    // auto-advance in between would seek the next song to the
+    // previous song's chosen position.
+    private var pendingSeekSongId: Long? = null
+
     override fun onAttach(context: Context) {
         super.onAttach(context)
         playerFragment = parentFragment as? AbsPlayerFragment
@@ -253,34 +259,53 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
     private fun setUpProgressSlider() {
         musicSlider?.setProgressBarStyle(Preferences.progressBarStyle)
         musicSlider?.setListener(object : MusicSlider.Listener {
-            override fun onProgressChanged(slider: MusicSlider, progress: Int, fromUser: Boolean) {
+            override fun onProgressChanged(slider: MusicSlider, progress: Long, fromUser: Boolean) {
                 if (fromUser) {
-                    onUpdateSlider(progress.toLong(), playerViewModel.duration)
+                    pendingSeekSongId = playerViewModel.currentSong.id
+                    onUpdateSlider(progress, playerViewModel.duration)
                 }
             }
 
             override fun onStartTrackingTouch(slider: MusicSlider) {
                 dragSongId = playerViewModel.currentSong.id
+                pendingSeekSongId = null
+            }
+
+            override fun onSeekCommitted(slider: MusicSlider, value: Long) {
+                val startedOn = dragSongId ?: pendingSeekSongId
+                dragSongId = null
+                pendingSeekSongId = null
+                // The committed value is the one the user chose, even
+                // if playback has moved the thumb on since; but if
+                // the song changed since the change was made (e.g.
+                // auto-advance before a posted TalkBack commit ran),
+                // it must not seek the new song.
+                if (startedOn == null || startedOn == playerViewModel.currentSong.id) {
+                    playerViewModel.seekTo(value)
+                }
+            }
+
+            override fun onTrackingCancelled(slider: MusicSlider) {
+                // A cancelled drag commits nothing, and must not
+                // leave dragSongId set to suppress the next
+                // keyboard/TalkBack seek on a different song.
+                dragSongId = null
+                pendingSeekSongId = null
             }
 
             override fun onStopTrackingTouch(slider: MusicSlider) {
-                val startedOn = dragSongId
-                dragSongId = null
-                // Keyboard/TalkBack commits have no drag start and
-                // always apply to the current song.
-                if (startedOn == null || startedOn == playerViewModel.currentSong.id) {
-                    playerViewModel.seekTo(slider.value.toLong())
-                }
+                onSeekCommitted(slider, slider.value)
             }
         })
     }
 
     private fun onUpdateSlider(progress: Long, total: Long) {
-        // Clamp instead of overflowing Int for media longer than
-        // ~24.8 days; a negative/unset duration collapses to 0.
-        val totalClamped = total.coerceIn(0L, Int.MAX_VALUE.toLong())
-        musicSlider?.valueTo = totalClamped.toInt()
-        musicSlider?.value = progress.coerceIn(0L, totalClamped).toInt()
+        // MusicSlider works in Long milliseconds (scaling down only
+        // its internal views), so media longer than ~24.8 days stays
+        // seekable; a negative/unset duration collapses to 0.
+        val totalClamped = total.coerceAtLeast(0L)
+        musicSlider?.valueTo = totalClamped
+        musicSlider?.value = progress.coerceIn(0L, totalClamped)
         songCurrentProgress?.text = progress.asReadableDuration()
         songTotalTime?.text = if (Preferences.preferRemainingTime) {
             (total - progress).coerceAtLeast(0L).asReadableDuration()
