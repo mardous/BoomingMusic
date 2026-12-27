@@ -60,9 +60,19 @@
         android:textAppearance="?textAppearanceBodyMedium"
         android:textColor="?android:attr/textColorSecondary"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toStartOf="@+id/menu"
+        app:layout_constraintEnd_toStartOf="@+id/playing_eq"
         app:layout_constraintTop_toTopOf="parent"
         tools:text="@tools:sample/date/hhmm"/>
+
+    <com.mardous.booming.ui.component.views.PlayingEqBarsView
+        android:id="@+id/playing_eq"
+        android:layout_width="22dp"
+        android:layout_height="18dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@+id/menu"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:visibility="visible"/>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/menu"

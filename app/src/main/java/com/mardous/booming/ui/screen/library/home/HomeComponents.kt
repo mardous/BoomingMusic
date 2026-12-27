@@ -182,6 +182,11 @@ private fun HomeActionButton(
 @Composable
 fun SuggestionSection(
     suggestion: Suggestion,
+    currentSongId: Long,
+    currentSongData: String,
+    currentAlbumId: Long,
+    songTitleColor: Int?,
+    albumTitleColor: Int?,
     onSongItemClick: (List<Song>, Int) -> Unit,
     onItemClick: (Any) -> Unit,
     onPlayAlbumClick: (Album) -> Unit,
@@ -249,6 +254,10 @@ fun SuggestionSection(
             ContentType.RecentAlbums,
             ContentType.TopAlbums -> AlbumCarousel(
                 albums = suggestion.items.filterIsInstance<Album>(),
+                currentAlbumId = currentAlbumId,
+                currentSongId = currentSongId,
+                currentSongData = currentSongData,
+                albumTitleColor = albumTitleColor,
                 onAlbumClick = { onItemClick(it) },
                 onPlayClick = { onPlayAlbumClick(it) }
             )
@@ -267,6 +276,9 @@ fun SuggestionSection(
                 if (isLandscape) {
                     ForYouHorizontalGrid(
                         songs = suggestion.items.filterIsInstance<Song>(),
+                        currentSongId = currentSongId,
+                        currentSongData = currentSongData,
+                        songTitleColor = songTitleColor,
                         onItemClick = onSongItemClick,
                         onShuffleClick = onShuffleClick
                     )
@@ -282,6 +294,9 @@ fun SuggestionSection(
             ContentType.NotRecentlyPlayed -> {
                 ForgottenTracksGrid(
                     songs = suggestion.items.filterIsInstance<Song>(),
+                    currentSongId = currentSongId,
+                    currentSongData = currentSongData,
+                    songTitleColor = songTitleColor,
                     onItemClick = onSongItemClick
                 )
             }
@@ -294,6 +309,10 @@ fun SuggestionSection(
 @Composable
 private fun AlbumCarousel(
     albums: List<Album>,
+    currentAlbumId: Long,
+    currentSongId: Long,
+    currentSongData: String,
+    albumTitleColor: Int?,
     onAlbumClick: (Album) -> Unit,
     onPlayClick: (Album) -> Unit
 ) {
@@ -313,6 +332,14 @@ private fun AlbumCarousel(
         AlbumCarouselItem(
             album = album,
             isCurrentItem = index == carouselState.currentItem,
+            // Album id alone can collide across volumes:
+            // the album is current only if it actually
+            // contains the current song's identity.
+            isCurrentAlbum = album.id == currentAlbumId &&
+                album.songs.any { song ->
+                    isCurrentHomeSong(song, currentSongId, currentSongData)
+                },
+            titleColor = albumTitleColor,
             onClick = { onAlbumClick(album) },
             onPlayClick = { onPlayClick(album) },
             modifier = Modifier
@@ -327,6 +354,8 @@ private fun AlbumCarousel(
 private fun AlbumCarouselItem(
     album: Album,
     isCurrentItem: Boolean,
+    isCurrentAlbum: Boolean,
+    titleColor: Int?,
     onClick: () -> Unit,
     onPlayClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -371,7 +400,18 @@ private fun AlbumCarouselItem(
                                 Text(
                                     text = album.name,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White,
+                                    // Current album's name in the
+                                    // Home title color (theme
+                                    // color, or blue in other
+                                    // modes); artist stays white,
+                                    // like the lists.
+                                    color = if (isCurrentAlbum &&
+                                        titleColor != null
+                                    ) {
+                                        Color(titleColor)
+                                    } else {
+                                        Color.White
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -401,6 +441,9 @@ private fun AlbumCarouselItem(
 @Composable
 private fun ForYouHorizontalGrid(
     songs: List<Song>,
+    currentSongId: Long,
+    currentSongData: String,
+    songTitleColor: Int?,
     onItemClick: (List<Song>, Int) -> Unit,
     onShuffleClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -418,12 +461,18 @@ private fun ForYouHorizontalGrid(
                 modifier = Modifier.aspectRatio(1f)
             )
         }
-        itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+        itemsIndexed(
+            songs, key = { _, song -> "${song.id}|${song.data}" }
+        ) { index, song ->
             HorizontalGridItem(
                 onClick = {
                     onItemClick(songs, index)
                 },
                 song = song,
+                isCurrentSong = isCurrentHomeSong(
+                    song, currentSongId, currentSongData
+                ),
+                titleColor = songTitleColor,
                 modifier = Modifier.width(200.dp)
             )
         }
@@ -595,6 +644,9 @@ private fun SongBentoTile(
 @Composable
 private fun ForgottenTracksGrid(
     songs: List<Song>,
+    currentSongId: Long,
+    currentSongData: String,
+    songTitleColor: Int?,
     onItemClick: (List<Song>, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -605,10 +657,16 @@ private fun ForgottenTracksGrid(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier.height(HORIZONTAL_GRID_HEIGHT)
     ) {
-        itemsIndexed(songs, key = { _, item -> item.id }) { index, item ->
+        itemsIndexed(
+            songs, key = { _, item -> "${item.id}|${item.data}" }
+        ) { index, item ->
             HorizontalGridItem(
                 onClick = { onItemClick(songs, index) },
                 song = item,
+                isCurrentSong = isCurrentHomeSong(
+                    item, currentSongId, currentSongData
+                ),
+                titleColor = songTitleColor,
                 modifier = Modifier.width(200.dp)
             )
         }
@@ -619,6 +677,8 @@ private fun ForgottenTracksGrid(
 private fun HorizontalGridItem(
     onClick: () -> Unit,
     song: Song,
+    isCurrentSong: Boolean,
+    titleColor: Int?,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -644,6 +704,16 @@ private fun HorizontalGridItem(
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.bodyMedium,
+                    // Current song's title in the Home title
+                    // color (theme color, or blue in other
+                    // modes); artist keeps the default color,
+                    // like the lists. Unspecified preserves
+                    // the card's own content color exactly.
+                    color = if (isCurrentSong && titleColor != null) {
+                        Color(titleColor)
+                    } else {
+                        Color.Unspecified
+                    },
                     fontWeight = FontWeight.SemiBold,
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1
@@ -688,4 +758,20 @@ private fun ArtistItem(
             modifier = Modifier.padding(top = 12.dp)
         )
     }
+}
+
+// Home's own current-song identity check: MediaStore ids
+// can collide across volumes, so id alone could paint the
+// title color on a different file with the same id. Match
+// id + data; when either data is empty (unindexed/unknown
+// path) there is nothing better to compare, so fall back
+// to the id alone.
+private fun isCurrentHomeSong(
+    song: Song,
+    currentSongId: Long,
+    currentSongData: String
+): Boolean {
+    return song.id == currentSongId &&
+        (currentSongData.isEmpty() || song.data.isEmpty() ||
+            song.data == currentSongData)
 }

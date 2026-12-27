@@ -146,6 +146,14 @@ android {
             storeFile = file(signingProperties.property("storeFile"))
         }
     } else {
+        // No release keystore configured (typical CI / local build):
+        // the release build type falls back to the debug signing
+        // config. Such APKs are debug-signed and must not be
+        // distributed as a release.
+        logger.warn(
+            "No release signing configured: release builds will be " +
+                "debug-signed. Do not distribute them as a release."
+        )
         signingConfigs.getByName("debug")
     }
     buildTypes {
@@ -178,11 +186,13 @@ android {
 
             // AppBundle tasks usually contain "bundle" in their name
             //noinspection WrongGradleMethod
-            val isCI = System.getenv("RELEASE_TYPE") == "CI"
             val isBuildingBundle = gradle.startParameter.taskNames.any { it.lowercase().contains("bundle") }
 
-            // Disable split abis when building app bundle
-            isEnable = !isCI && !isBuildingBundle
+            // Disable split abis only when building an app bundle.
+            // RELEASE_TYPE=CI no longer disables splits (CI collects
+            // the per-ABI APKs plus universal); it only controls
+            // IS_CI_BUILD and the version-name git hash below.
+            isEnable = !isBuildingBundle
 
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")

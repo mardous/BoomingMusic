@@ -51,6 +51,11 @@ import okhttp3.internal.toLongOrDefault
 
 interface SongRepository {
     fun song(songId: Long): Song
+    // Same lookup without the library filters (minimum duration,
+    // whitelist/blacklist): for callers that already hold the
+    // song (e.g. the tag editor's pre-edit cover snapshot), a
+    // filtered-out song must not come back missing.
+    fun songIgnoringLibraryFilters(songId: Long): Song
     fun song(cursor: Cursor?): Song
     fun songs(): List<Song>
     fun songs(songIds: List<Long>): List<Song>
@@ -73,6 +78,14 @@ class RealSongRepository(
 
     override fun song(songId: Long): Song {
         return resolveSongById(songId, false)
+    }
+
+    override fun songIgnoringLibraryFilters(songId: Long): Song {
+        return resolveSongById(
+            songId,
+            resolvedFromFile = false,
+            ignoreLibrarySettings = true
+        )
     }
 
     override fun song(cursor: Cursor?): Song {
@@ -259,9 +272,17 @@ class RealSongRepository(
         }
     }
 
-    private fun resolveSongById(songId: Long, resolvedFromFile: Boolean): Song {
+    private fun resolveSongById(
+        songId: Long,
+        resolvedFromFile: Boolean,
+        ignoreLibrarySettings: Boolean = false
+    ): Song {
         return resolveSongFromCursor(
-            cursor = makeSongCursor("${AudioColumns._ID}=?", arrayOf(songId.toString())),
+            cursor = makeSongCursor(
+                selection = "${AudioColumns._ID}=?",
+                selectionValues = arrayOf(songId.toString()),
+                ignoreLibrarySettings = ignoreLibrarySettings
+            ),
             resolvedFromFile = resolvedFromFile
         )
     }

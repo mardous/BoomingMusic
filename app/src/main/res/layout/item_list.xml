@@ -55,6 +55,15 @@
 
     </LinearLayout>
 
+    <com.mardous.booming.ui.component.views.PlayingEqBarsView
+        android:id="@+id/playing_eq"
+        android:layout_width="22dp"
+        android:layout_height="18dp"
+        android:layout_marginStart="4dp"
+        android:layout_gravity="center_vertical"
+        android:visibility="gone"
+        tools:visibility="visible"/>
+
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/drag_view"
         android:layout_width="wrap_content"

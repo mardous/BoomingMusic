@@ -40,6 +40,11 @@ class ImageFragment : Fragment() {
     private var colorReceiver: ColorReceiver? = null
     private var request = 0
 
+    // Cover load generation: a palette computed for a superseded
+    // load (cover edited in place, song refreshed) must not
+    // overwrite the new cover's palette.
+    private var coverLoadGeneration = 0
+
     private var disposable: Disposable? = null
     private var albumCover: ImageView? = null
 
@@ -106,13 +111,20 @@ class ImageFragment : Fragment() {
 
     private fun loadAlbumCover() {
         disposable?.dispose()
+        val generation = ++coverLoadGeneration
         disposable = albumCover?.songImage(song) {
             crossfade(false)
-            memoryCacheKey("nowplaying:song:${song.id}")
+            // Date in the key: a cover edited in place (same
+            // song id) must not hit the old art in memory.
+            memoryCacheKey(
+                "nowplaying:song:${song.id}:${song.rawDateModified}"
+            )
             listener(
                 onError = { request, result ->
-                    context?.let {
-                        setPalette(PaletteColor.errorColor(it))
+                    if (generation == coverLoadGeneration) {
+                        context?.let {
+                            setPalette(PaletteColor.errorColor(it))
+                        }
                     }
                 },
                 onSuccess = { request, result ->
@@ -122,7 +134,9 @@ class ImageFragment : Fragment() {
                                 PaletteProcessor.getPaletteColor(fragmentCtx, result.image.toBitmap())
                             }
                         }
-                        if (isActive && color != null) {
+                        if (isActive && color != null &&
+                            generation == coverLoadGeneration
+                        ) {
                             setPalette(color)
                         }
                     }
@@ -155,6 +169,21 @@ class ImageFragment : Fragment() {
             return
         }
         song = newSong
+        isColorReady = false
+        if (albumCover != null) {
+            loadAlbumCover()
+        }
+    }
+
+    /**
+     * Cover art changed in place (tag editor) while this page's
+     * song object is unchanged: reload cover and palette from
+     * the file. The caller clears the image caches first, so
+     * this does not just re-read the stale cached art. A page
+     * without a view yet loads fresh in onViewCreated.
+     */
+    fun forceRefreshCover() {
+        if (!::song.isInitialized) return
         isColorReady = false
         if (albumCover != null) {
             loadAlbumCover()

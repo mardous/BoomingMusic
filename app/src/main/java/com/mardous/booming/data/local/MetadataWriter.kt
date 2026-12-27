@@ -67,10 +67,28 @@ class MetadataWriter : KoinComponent {
                     mode = "rw"
                 )
                 descriptor?.use { fd ->
+                    // Capture the picture result even if the
+                    // property write then throws: the embedded
+                    // cover already changed on disk, so dropping
+                    // the whole result here would skip the album
+                    // art update below and report no cover change
+                    // for a file whose art really did change.
+                    var pictureResult = Result.Failed
+                    val propertiesResult = try {
+                        pictureResult = writePicture(picture, fd)
+                        writePropertyMap(fd)
+                    } catch (e: Exception) {
+                        Log.e(
+                            "MetadataWriter",
+                            "Failed to write metadata for ${content.uri}",
+                            e
+                        )
+                        Result.Failed
+                    }
                     WriteResultInternal(
                         content = content,
-                        pictureResult = writePicture(picture, fd),
-                        propertiesResult = writePropertyMap(fd)
+                        pictureResult = pictureResult,
+                        propertiesResult = propertiesResult
                     )
                 } ?: WriteResultInternal(content)
             }
@@ -91,6 +109,17 @@ class MetadataWriter : KoinComponent {
                 contentResolver.deleteAlbumArt(target.artworkId)
             }
         }
+        // Songs whose embedded cover was actually written or
+        // deleted, whether or not the property write / media
+        // scan for the same file succeeded: cover cache
+        // eviction and the cover-changed event key off this,
+        // not off the fully-successful ids.
+        val coverChangedIds = results
+            .filter {
+                it.pictureResult == Result.Wrote ||
+                    it.pictureResult == Result.Deleted
+            }
+            .map { it.content.id }
         val successContents = results.filter { it.isSuccess }.map { it.content }
         val paths = successContents.map { content -> content.path }.toTypedArray()
         if (paths.isNotEmpty()) {
@@ -109,10 +138,14 @@ class MetadataWriter : KoinComponent {
             }
             WriteResult(
                 contents = successContents,
-                successIds = successIds
+                successIds = successIds,
+                coverChangedIds = coverChangedIds
             )
         } else {
-            WriteResult(emptyList())
+            WriteResult(
+                contents = emptyList(),
+                coverChangedIds = coverChangedIds
+            )
         }
     }
 
@@ -198,7 +231,8 @@ class MetadataWriter : KoinComponent {
 
     class WriteResult(
         val contents: List<EditTarget.Content>,
-        val successIds: List<Long> = emptyList()
+        val successIds: List<Long> = emptyList(),
+        val coverChangedIds: List<Long> = emptyList()
     ) {
         val isSuccess: Boolean
             get() = contents.isNotEmpty() && successIds.size == contents.size

@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModel
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.mardous.booming.R
+import com.mardous.booming.ui.component.views.PlayingEqBarsView
 import org.koin.androidx.viewmodel.ext.android.getViewModel
 
 open class MediaEntryViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView),
@@ -40,6 +41,10 @@ open class MediaEntryViewHolder(itemView: View) : RecyclerView.ViewHolder(itemVi
     val time: TextView? = itemView.findViewById(R.id.time)
     val dragView: View? = itemView.findViewById(R.id.drag_view)
     val paletteColorContainer: View? = itemView.findViewById(R.id.palette_color_container)
+    val playingEq: PlayingEqBarsView? = itemView.findViewById(R.id.playing_eq)
+    /** Title color from the layout, captured before any bind so the
+     * playing-song highlight can be removed cleanly on recycle. */
+    val defaultTitleColor: Int? = title?.currentTextColor
 
     init {
         itemView.setOnLongClickListener(this)

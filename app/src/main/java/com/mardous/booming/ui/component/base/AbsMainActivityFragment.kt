@@ -72,6 +72,10 @@ abstract class AbsMainActivityFragment @JvmOverloads constructor(@LayoutRes layo
                     when (it) {
                         MediaEvent.FavoriteContentChanged -> onFavoriteContentChanged()
                         MediaEvent.MediaContentChanged -> onMediaContentChanged()
+                        // Player/mini cover reload only; library
+                        // screens already refresh through
+                        // MediaContentChanged, posted alongside.
+                        MediaEvent.CoverArtChanged -> Unit
                         MediaEvent.PlaybackRestored -> {
                             val mode = preferences.requireString(PLAY_ON_STARTUP_MODE, PlayOnStartupMode.NEVER)
                             if (mode == WITH_EXPANDED_PLAYER) {

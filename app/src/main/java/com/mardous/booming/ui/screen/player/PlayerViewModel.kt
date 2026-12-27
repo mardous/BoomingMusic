@@ -3,6 +3,7 @@ package com.mardous.booming.ui.screen.player
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.liveData
@@ -119,6 +120,13 @@ class PlayerViewModel(
     private val _playWhenReadyFlow = MutableStateFlow(false)
     val playWhenReadyFlow = _playWhenReadyFlow.asStateFlow()
     val playWhenReady get() = _playWhenReadyFlow.value
+
+    // Raw playback state so list indicators can tell buffering
+    // (playWhenReady, not yet playing) and ended (no longer the
+    // active song) apart from a plain pause.
+    private val _playbackStateFlow = MutableStateFlow(Player.STATE_IDLE)
+    val playbackStateFlow = _playbackStateFlow.asStateFlow()
+    val playbackState get() = _playbackStateFlow.value
 
     private val _progressFlow = MutableStateFlow(C.TIME_UNSET)
     val progressFlow = _progressFlow.asStateFlow()
@@ -244,6 +252,38 @@ class PlayerViewModel(
     var playlistChangeTransitionCount: Long = -1L
         private set
 
+    // Manual positioning seeks (progress-bar scrub, lyrics tap,
+    // seek-back landing at the start) reach the player as the same
+    // SEEK discontinuity as a previous-button restart, so the
+    // discontinuity alone cannot tell them apart. The seek entry
+    // points below record a short-lived marker before issuing a
+    // manual seek to the start; onPositionDiscontinuity consumes
+    // it and does not count that seek as a restart. Previous/next
+    // taps clear the marker first, so they still reveal even right
+    // after a scrub. Main-thread only, like the counters above.
+    private var manualSeekRestartSuppressUntilMs: Long = 0L
+    private var manualSeekRestartMediaItemIndex: Int = -1
+    // Second, reveal-decision token for the same manual seek. The
+    // discontinuity marker above only stops the nonce bump when the
+    // seek arrives exactly as a same-index SEEK discontinuity; on
+    // device the reveal still fired, so some other callback order
+    // (transition clearing the marker, scheme re-emission carrying
+    // a bumped nonce or shifted index) reached the player. The
+    // player therefore also asks here, at the moment it would
+    // reveal, whether this same-song scheme follows a manual
+    // seek to the start. Previous/next taps clear both tokens
+    // before issuing, so they still reveal immediately after a
+    // scrub, and onMediaItemTransition keeps this token only
+    // for a SEEK transition: AUTO, REPEAT and PLAYLIST_CHANGED
+    // are genuine transitions and clear it before counting /
+    // bumping, so they can never be suppressed by a stale
+    // token. Keyed to the nonce at seek time: only the scheme
+    // carrying that seek's own bump (or an index-only re-tag with
+    // the same nonce) is suppressed, never a later repeat.
+    private var manualSeekRevealSuppressUntilMs: Long = 0L
+    private var manualSeekRevealSongId: Long = -1L
+    private var manualSeekRevealNonceAtSeek: Long = -1L
+
     // Latest open-queue request wins: rapid album taps launched
     // overlapping IO conversions and whichever finished last (not
     // the last tapped) replaced the queue. A request made before
@@ -285,6 +325,7 @@ class PlayerViewModel(
                     _progressFlow.value = C.TIME_UNSET
                     _durationFlow.value = C.TIME_UNSET
                     _playWhenReadyFlow.value = false
+                    _playbackStateFlow.value = Player.STATE_IDLE
                     setIsPlaying(false)
                 }
             }
@@ -305,6 +346,7 @@ class PlayerViewModel(
             // controller's progress/duration/play state across a
             // reconnect showed a stale position until the next event.
             _playWhenReadyFlow.value = mediaController.playWhenReady
+            _playbackStateFlow.value = mediaController.playbackState
             setIsPlaying(mediaController.isPlaying)
             _progressFlow.value = mediaController.contentPosition
             _durationFlow.value = mediaController.contentDuration
@@ -319,6 +361,7 @@ class PlayerViewModel(
             }
         } else {
             _playWhenReadyFlow.value = false
+            _playbackStateFlow.value = Player.STATE_IDLE
             setIsPlaying(false)
         }
     }
@@ -357,6 +400,7 @@ class PlayerViewModel(
         )
         if (isPlayStateEvent) {
             _playWhenReadyFlow.value = player.playWhenReady
+            _playbackStateFlow.value = player.playbackState
             setIsPlaying(player.playWhenReady && player.isPlaying)
             if (player.playbackState == Player.STATE_READY) {
                 _progressFlow.value = player.contentPosition
@@ -390,14 +434,30 @@ class PlayerViewModel(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        // A transition supersedes the discontinuity marker. The
+        // reveal-decision token is kept only for a SEEK
+        // transition: a manual seek can surface as one (same
+        // song, shifted index) and clearing the token there was
+        // one way the scrub-to-start reveal survived. AUTO,
+        // REPEAT and PLAYLIST_CHANGED are genuine transitions,
+        // not manual positioning, so they clear the token below
+        // before counting / bumping and always reveal.
+        manualSeekRestartSuppressUntilMs = 0L
+        manualSeekRestartMediaItemIndex = -1
         when (reason) {
-            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> {
+                clearManualSeekRevealSuppression()
+                genuineTransitionCount++
+                playlistChangeIndex = -1
+            }
+
             Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
                 genuineTransitionCount++
                 playlistChangeIndex = -1
             }
 
             Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> {
+                clearManualSeekRevealSuppression()
                 genuineTransitionCount++
                 // A repeat does not move the current song, so a
                 // playlist shift recorded just before it must stay
@@ -425,6 +485,7 @@ class PlayerViewModel(
                 // holds the old queue's colors, and the scheme
                 // generated for the new queue carries the bump, so
                 // it reveals exactly once.
+                clearManualSeekRevealSuppression()
                 genuineTransitionCount++
                 playlistChangeIndex = -1
                 bumpRevealNonce(publishOnCurrentScheme = false)
@@ -438,20 +499,31 @@ class PlayerViewModel(
         reason: Int
     ) {
         // Previous-restart: seekToPrevious past the restart
-        // threshold (and any seek back to the very start from well
-        // into the song) restarts the same entry without a media
-        // item transition, so nothing else would run the reveal.
-        // Treat it like a repeat restart. A seek within the first
-        // seconds, or to a different entry (that arrives as a SEEK
-        // transition), does not count.
+        // threshold restarts the same entry without a media item
+        // transition, so nothing else would run the reveal. Treat
+        // it like a repeat restart. A manual scrub/seek-back to
+        // the start arrives identically, but seekTo/seekBack armed
+        // the marker above: that is positioning within the same
+        // song, not a song change, so it must not reveal. A seek
+        // within the first seconds, or to a different entry (that
+        // arrives as a SEEK transition), does not count either.
         if (reason == Player.DISCONTINUITY_REASON_SEEK &&
             oldPosition.mediaItemIndex == newPosition.mediaItemIndex &&
             oldPosition.positionMs > RESTART_SEEK_FROM_MS &&
             newPosition.positionMs < RESTART_SEEK_TO_MS
         ) {
-            genuineTransitionCount++
-            playlistChangeTransitionCount = genuineTransitionCount
-            bumpRevealNonce(publishOnCurrentScheme = true)
+            val isManualSeekToStart =
+                SystemClock.uptimeMillis() < manualSeekRestartSuppressUntilMs &&
+                    (manualSeekRestartMediaItemIndex == -1 ||
+                        newPosition.mediaItemIndex ==
+                        manualSeekRestartMediaItemIndex)
+            manualSeekRestartSuppressUntilMs = 0L
+            manualSeekRestartMediaItemIndex = -1
+            if (!isManualSeekToStart) {
+                genuineTransitionCount++
+                playlistChangeTransitionCount = genuineTransitionCount
+                bumpRevealNonce(publishOnCurrentScheme = true)
+            }
         }
     }
 
@@ -552,23 +624,96 @@ class PlayerViewModel(
     }
 
     fun seekToNext() {
+        clearManualSeekRestartSuppression()
         mediaController?.seekToNext()
     }
 
     fun seekToPrevious() {
+        // Previous is a song-change/restart action and must reveal,
+        // even immediately after a scrub to the start.
+        clearManualSeekRestartSuppression()
         mediaController?.seekToPrevious()
     }
 
     fun seekForward() {
+        clearManualSeekRestartSuppression()
         mediaController?.seekForward()
     }
 
     fun seekBack() {
-        mediaController?.seekBack()
+        mediaController?.let { controller ->
+            val targetMs =
+                (controller.contentPosition - controller.seekBackIncrement)
+                    .coerceAtLeast(0L)
+            armManualSeekRestartSuppression(controller, targetMs)
+            controller.seekBack()
+        }
     }
 
     fun seekTo(positionMillis: Long) {
-        mediaController?.seekTo(positionMillis)
+        mediaController?.let { controller ->
+            armManualSeekRestartSuppression(
+                controller,
+                positionMillis.coerceAtLeast(0L)
+            )
+            controller.seekTo(positionMillis)
+        }
+    }
+
+    private fun armManualSeekRestartSuppression(
+        controller: MediaController,
+        targetMs: Long
+    ) {
+        // Arm for every manual seek landing at the start, whatever
+        // the position it started from: requiring the pre-seek
+        // position to already be past the restart threshold left
+        // the reveal unguarded whenever the controller position
+        // was stale or the scrub began inside the threshold.
+        if (targetMs < RESTART_SEEK_TO_MS) {
+            val untilMs =
+                SystemClock.uptimeMillis() + MANUAL_SEEK_SUPPRESS_MS
+            manualSeekRestartSuppressUntilMs = untilMs
+            manualSeekRestartMediaItemIndex = controller.currentMediaItemIndex
+            manualSeekRevealSuppressUntilMs = untilMs
+            manualSeekRevealSongId =
+                queue.getOrNull(position.current)?.id ?: currentSong.id
+            manualSeekRevealNonceAtSeek = revealNonce
+        } else {
+            clearManualSeekRestartSuppression()
+        }
+    }
+
+    private fun clearManualSeekRestartSuppression() {
+        manualSeekRestartSuppressUntilMs = 0L
+        manualSeekRestartMediaItemIndex = -1
+        clearManualSeekRevealSuppression()
+    }
+
+    private fun clearManualSeekRevealSuppression() {
+        manualSeekRevealSuppressUntilMs = 0L
+        manualSeekRevealSongId = -1L
+        manualSeekRevealNonceAtSeek = -1L
+    }
+
+    /**
+     * Reveal-decision guard for the player: true (once) when a
+     * same-song scheme that would reveal follows a manual seek to
+     * the start. Consumes the token so a later genuine restart
+     * of the same song reveals normally.
+     */
+    fun consumeManualSeekRevealSuppression(
+        songId: Long,
+        schemeRevealNonce: Long
+    ): Boolean {
+        val armed = manualSeekRevealSuppressUntilMs > 0L &&
+            SystemClock.uptimeMillis() < manualSeekRevealSuppressUntilMs &&
+            songId != -1L &&
+            songId == manualSeekRevealSongId &&
+            schemeRevealNonce <= manualSeekRevealNonceAtSeek + 1L
+        if (armed) {
+            clearManualSeekRevealSuppression()
+        }
+        return armed
     }
 
     /**
@@ -1244,6 +1389,11 @@ class PlayerViewModel(
         // to effectively the start.
         private const val RESTART_SEEK_FROM_MS = 3000L
         private const val RESTART_SEEK_TO_MS = 1000L
+        // How long a manual seek-to-start marker stays valid while
+        // waiting for its position discontinuity. Previous/next
+        // taps clear it immediately, so the window only matters
+        // for seeks that never produce a restart discontinuity.
+        private const val MANUAL_SEEK_SUPPRESS_MS = 3000L
         private const val SCHEME_RETRY_DELAY_MS = 600L
         private const val SCHEME_GENERATION_TIMEOUT_MS = 10_000L
     }

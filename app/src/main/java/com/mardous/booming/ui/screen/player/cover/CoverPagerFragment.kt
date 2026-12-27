@@ -37,6 +37,7 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.viewpager.widget.ViewPager
 import com.mardous.booming.R
+import com.mardous.booming.core.MediaEventBus
 import com.mardous.booming.core.model.PaletteColor
 import com.mardous.booming.core.model.theme.NowPlayingScreen
 import com.mardous.booming.data.model.Song
@@ -58,6 +59,7 @@ import com.mardous.booming.util.CAROUSEL_EFFECT
 import com.mardous.booming.util.Preferences
 import com.mardous.booming.util.SWIPE_ON_COVER
 import kotlinx.coroutines.FlowPreview
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
 @SuppressLint("ClickableViewAccessibility")
@@ -67,6 +69,7 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
     NavController.OnDestinationChangedListener {
 
     private val playerViewModel: PlayerViewModel by activityViewModel()
+    private val mediaEventBus: MediaEventBus by inject()
 
     private var _binding: FragmentPlayerAlbumCoverBinding? = null
     private val binding get() = _binding!!
@@ -139,6 +142,13 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
     // collapsed player.
     private var pendingLyricsVisible: Boolean? = null
     private var pendingLyricsPermanent: Boolean = false
+    // Last cover-edit version this pager handled; -1 until the
+    // first emission, which only seeds the baseline from the
+    // newest history entry (a freshly created pager loads
+    // current art anyway). The history is state, so edits
+    // saved while the tag editor activity had this fragment
+    // stopped are unioned on return, not just the latest one.
+    private var lastSeenCoverArtVersion = -1L
 
     private fun ViewPager.setCurrentItemProgrammatically(item: Int, smoothScroll: Boolean) {
         programmaticSelectionDepth++
@@ -367,6 +377,63 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                 activity?.keepScreenOn(
                     isPlaying && isShowLyricsOnCover && isLyricsViewVisible
                 )
+            }
+        }
+        viewLifecycleOwner.launchAndRepeatWithViewLifecycle {
+            // A tag edit (new cover) keeps the same queue song
+            // objects with the old dateModified, so no queue
+            // emission ever refreshes these pages and the old
+            // cover stayed up after saving. The tag editor
+            // evicts the image caches before posting; force
+            // the instantiated pages to reload and, when the
+            // current song is affected, re-request its palette
+            // so the color scheme follows the new art too.
+            mediaEventBus.coverArtChange.collect { history ->
+                if (lastSeenCoverArtVersion == -1L) {
+                    lastSeenCoverArtVersion =
+                        history.lastOrNull()?.version ?: 0L
+                    return@collect
+                }
+                // Union every edit missed while stopped; the
+                // bounded history keeps more than the latest.
+                val missed = history.filter {
+                    it.version > lastSeenCoverArtVersion
+                }
+                if (missed.isEmpty()) {
+                    return@collect
+                }
+                // View/adapter gone: leave lastSeen behind so
+                // the restarted collector replays this union.
+                val pager = _binding?.viewPager ?: return@collect
+                val adapter = pager.adapter as? AlbumCoverPagerAdapter
+                    ?: return@collect
+                lastSeenCoverArtVersion = missed.maxOf { it.version }
+                val songIds = missed.flatMap { it.songIds }.toSet()
+                val albumIds = missed.flatMap { it.albumIds }.toSet()
+                // Editing some other song/album must not blink
+                // this pager (the cache eviction already covers
+                // its next bind).
+                if (!adapter.hasAnySong(songIds, albumIds)) {
+                    return@collect
+                }
+                adapter.refreshAllCovers()
+                val position = if (currentPosition >= 0) {
+                    currentPosition
+                } else {
+                    pager.currentItem
+                }
+                // Only re-request the palette when the current
+                // song's art changed; an edited neighbour page
+                // reloading must not re-run scheme generation
+                // (and its reveal) for the unchanged current.
+                val currentSong = playerViewModel.queue.getOrNull(position)
+                if (currentSong != null &&
+                    (currentSong.id in songIds ||
+                        (currentSong.albumId != -1L &&
+                            currentSong.albumId in albumIds))
+                ) {
+                    requestColor(position)
+                }
             }
         }
     }
@@ -667,6 +734,25 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
                     old.artistName == new.artistName &&
                     old.rawDateModified == new.rawDateModified
             }
+
+    /**
+     * Force every instantiated page to reload its cover. Used
+     * after a tag edit changed the art in place: the dataset
+     * songs are unchanged (same id/dateModified), so
+     * [updateData]'s metadata check would skip the reload.
+     * Non-instantiated pages load fresh when created.
+     */
+    fun hasAnySong(songIds: Set<Long>, albumIds: Set<Long>): Boolean =
+        dataSet.any {
+            it.id in songIds || it.albumId in albumIds
+        }
+
+    fun refreshAllCovers() {
+        for (position in dataSet.indices) {
+            (getFragment(position) as? ImageFragment)
+                ?.forceRefreshCover()
+        }
+    }
 
     /**
      * Applies a reordered/replaced queue in place, moving existing

@@ -9,6 +9,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.liveData
 import androidx.lifecycle.viewModelScope
+import coil3.SingletonImageLoader
 import com.kyant.taglib.Picture
 import com.mardous.booming.coil.CustomArtistImageManager
 import com.mardous.booming.core.MediaEventBus
@@ -17,10 +18,12 @@ import com.mardous.booming.data.local.EditTarget
 import com.mardous.booming.data.local.MetadataReader
 import com.mardous.booming.data.local.MetadataWriter
 import com.mardous.booming.data.model.Artist
+import com.mardous.booming.data.model.Song
 import com.mardous.booming.data.remote.musicbrainz.artworkUrl
 import com.mardous.booming.data.remote.musicbrainz.model.MusicBrainzRecording
 import com.mardous.booming.data.repository.Repository
 import com.mardous.booming.extensions.utilities.capitalize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -43,6 +46,14 @@ class TagEditorViewModel(
     private var artist: Artist? = null
     private val metadataWriter = MetadataWriter()
 
+    // The user picked a new cover (or removed it) in this editor
+    // session, so a successful save must drop the cached art:
+    // the queue/list song objects still carry the old
+    // dateModified, so their cover cache keys are unchanged and
+    // Coil would keep serving the old cover everywhere.
+    private var pictureChanged = false
+    private var pictureDeleted = false
+
     private val _tagResult = MutableLiveData<TagEditorResult>()
     val tagResult: LiveData<TagEditorResult> = _tagResult
 
@@ -52,23 +63,89 @@ class TagEditorViewModel(
     val uris get() = target.contents.map { it.uri }
 
     fun setPictureBitmap(pictureBitmap: Bitmap?) {
+        if (pictureBitmap != null) {
+            pictureChanged = true
+            pictureDeleted = false
+        }
         metadataWriter.picture(pictureBitmap)
     }
 
     fun setPictureDeleted(pictureDeleted: Boolean) {
+        if (pictureDeleted) {
+            pictureChanged = true
+        }
+        this.pictureDeleted = pictureDeleted
         metadataWriter.pictureDeleted(pictureDeleted)
     }
 
     fun write(context: Context, propertyMap: Map<String, String?>) = liveData(Dispatchers.IO) {
         emit(SaveTagsResult(isLoading = true, isSuccess = false))
+        // Capture the pre-edit songs (old dateModified) before
+        // writing, so their exact disk cache keys can be evicted
+        // afterwards. Only the edited song/album entries are
+        // dropped; every other cover stays cached.
+        // A picked picture only writes when the target has
+        // artwork (MetadataWriter.createPicture); a deletion
+        // writes either way. Skip snapshot/eviction/event for
+        // a pick that cannot write anything.
+        val pictureWillWrite = pictureChanged &&
+            (target.artworkId > -1L || pictureDeleted)
+        val oldCoverSongs = if (pictureWillWrite) {
+            captureCoverCacheSongs()
+        } else {
+            emptyList()
+        }
         val result = runCatching {
             metadataWriter.propertyMap(propertyMap)
             metadataWriter.write(context, target)
         }
         if (result.isSuccess) {
             val writeResult = result.getOrThrow()
-            if (writeResult.successIds.isNotEmpty()) {
+            // Key cover eviction/event off the songs whose cover
+            // actually changed, not the fully-successful ids: a
+            // property-write or media-scan failure for the same
+            // file does not undo the embedded cover change, and
+            // gating on successIds left the old art cached and
+            // on screen for exactly those files.
+            val coverChangedIds = writeResult.coverChangedIds.toSet()
+            if (pictureWillWrite && coverChangedIds.isNotEmpty()) {
+                // Evict before posting the event, so every
+                // screen that reloads on it (player cover,
+                // mini player, lists) reads the new art from
+                // the file instead of the stale cache entry
+                // keyed by the old dateModified. Only the
+                // edited song/album entries are removed, so
+                // unrelated covers do not reload or flash.
+                // Title-only saves skip this entirely.
+                // Eviction must never block the events or
+                // the save result below: on failure the event
+                // still goes out with the cover-changed ids
+                // and the target album as a fallback.
+                val (affectedSongIds, editedAlbumIds) = runCatching {
+                    evictEditedCoverCache(
+                        context = context,
+                        oldSongs = oldCoverSongs,
+                        coverChangedIds = coverChangedIds
+                    )
+                }.onFailure {
+                    Log.e(TAG, "Failed to evict cover cache", it)
+                }.getOrElse {
+                    coverChangedIds to
+                        setOfNotNull(target.artworkId.takeIf { it > -1L })
+                }
+                pictureChanged = false
+                pictureDeleted = false
+                mediaEventBus.postCoverArtChanged(
+                    songIds = affectedSongIds,
+                    albumIds = editedAlbumIds
+                )
+            }
+            if (writeResult.successIds.isNotEmpty() ||
+                coverChangedIds.isNotEmpty()
+            ) {
                 mediaEventBus.postEvent(MediaEvent.MediaContentChanged)
+            }
+            if (writeResult.successIds.isNotEmpty()) {
                 repository.updatePlaylistsContainingIds(writeResult.successIds)
             }
             emit(
@@ -81,6 +158,222 @@ class TagEditorViewModel(
             emit(SaveTagsResult(isLoading = false, isSuccess = false))
         }
 
+    }
+
+    /**
+     * Pre-edit snapshot for [evictEditedCoverCache]: the edited
+     * songs with their old dateModified, plus every song of
+     * the affected album(s). Album-mates matter because a
+     * song/album edit rewrites the MediaStore album art they
+     * may display, and because the album cover cache key is
+     * built from the album's first song, which may not itself
+     * be an edited song (artist target). The target artwork
+     * album is captured directly, so an edited-song snapshot
+     * failure does not lose its disk keys. Both queries ignore
+     * the library filters: the edited songs are already held,
+     * and a minimum-duration / whitelist / blacklist filter
+     * must not drop them (or their album-mates) from the
+     * snapshot and leave their stale covers cached.
+     */
+    private suspend fun captureCoverCacheSongs(): List<Song> {
+        val editedSongs = target.contents.mapNotNull { content ->
+            try {
+                repository.songIgnoringLibraryFilters(content.id)
+                    .takeIf { it.id == content.id }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to snapshot song ${content.id}", e)
+                null
+            }
+        }
+        val albumIds = buildSet {
+            addAll(editedSongs.map { it.albumId }.filter { it > -1L })
+            if (target.artworkId > -1L) add(target.artworkId)
+        }
+        val albumSongs = albumIds.flatMap { albumId ->
+            try {
+                repository.albumSongsIgnoringLibraryFilters(albumId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to snapshot album $albumId", e)
+                emptyList()
+            }
+        }
+        return (editedSongs + albumSongs).distinctBy { it.id }
+    }
+
+    /**
+     * Drops only the edited song/album cover entries from the
+     * memory and disk caches. Memory keys are matched by
+     * pattern (any size/transformation variant, any stale
+     * dateModified); disk keys have no enumeration API, so the
+     * exact keys [com.mardous.booming.coil.store.AudioCoverKeyer]
+     * and the player produce are rebuilt from the pre-edit
+     * snapshot, for both folder-art preference values.
+     *
+     * Returns the affected song ids (cover-changed songs plus,
+     * when the album art was rewritten, their album-mates) and
+     * the edited album ids, for the cover-changed event.
+     */
+    private fun evictEditedCoverCache(
+        context: Context,
+        oldSongs: List<Song>,
+        coverChangedIds: Set<Long>
+    ): Pair<Set<Long>, Set<Long>> {
+        if (coverChangedIds.isEmpty()) return emptySet<Long>() to emptySet()
+        val editedSongs = oldSongs.filter { it.id in coverChangedIds }
+        val editedAlbumIds = buildSet {
+            addAll(editedSongs.map { it.albumId }.filter { it > -1L })
+            if (target.artworkId > -1L) add(target.artworkId)
+        }
+        // Album-mates' own song covers are only affected by a
+        // song/album edit (rewritten MediaStore album art);
+        // for other targets only the edited songs are. Album
+        // cover disk candidates below still use every
+        // album-mate, since that key is built from the
+        // album's first song.
+        val albumArtRewritten =
+            target.type == EditTarget.Type.Song ||
+                target.type == EditTarget.Type.Album
+        val affectedSongs = oldSongs.filter {
+            it.id in coverChangedIds ||
+                (albumArtRewritten && it.albumId in editedAlbumIds)
+        }
+        // Include cover-changed ids the snapshot missed, so the
+        // event still names them even without their disk keys.
+        val affectedSongIds = coverChangedIds +
+            affectedSongs.map { it.id }.toSet()
+        val imageLoader = SingletonImageLoader.get(context)
+        imageLoader.memoryCache?.let { memoryCache ->
+            memoryCache.keys
+                .filter { key ->
+                    isEditedCoverKey(
+                        key = key.key,
+                        affectedSongIds = affectedSongIds,
+                        editedAlbumIds = editedAlbumIds,
+                        affectedSongs = affectedSongs
+                    )
+                }
+                .forEach { memoryCache.remove(it) }
+        }
+        val diskKeys = mutableSetOf<String>()
+        for (song in affectedSongs) {
+            for (folderArt in listOf(false, true)) {
+                diskKeys += audioCoverKey(
+                    isAlbum = false,
+                    albumId = song.albumId,
+                    song = song,
+                    folderArt = folderArt
+                )
+            }
+        }
+        // The album cover key is built from the album's first
+        // song, which may not be an edited/affected song;
+        // candidates from every album-mate cover it, and
+        // removing keys that were never cached is harmless.
+        val albumCandidateSongs = oldSongs.filter {
+            it.albumId in editedAlbumIds
+        }
+        for (song in albumCandidateSongs) {
+            for (folderArt in listOf(false, true)) {
+                diskKeys += audioCoverKey(
+                    isAlbum = true,
+                    albumId = song.albumId,
+                    song = song,
+                    folderArt = folderArt
+                )
+                if (target.artworkId > -1L &&
+                    target.artworkId != song.albumId
+                ) {
+                    diskKeys += audioCoverKey(
+                        isAlbum = true,
+                        albumId = target.artworkId,
+                        song = song,
+                        folderArt = folderArt
+                    )
+                }
+            }
+        }
+        for (albumId in editedAlbumIds) {
+            // Composite covers load the album art by Uri; that
+            // Uri is their disk key.
+            diskKeys +=
+                "content://media/external/audio/albumart/$albumId"
+        }
+        for (song in affectedSongs) {
+            // Player cover and blur layer share this key.
+            // Album-mates included: their player cover can be
+            // showing the rewritten album art too.
+            diskKeys += "nowplaying:song:${song.id}:${song.rawDateModified}"
+        }
+        for (songId in affectedSongIds) {
+            diskKeys += "nowplaying:song:$songId"
+        }
+        diskKeys.forEach { imageLoader.diskCache?.remove(it) }
+        return affectedSongIds to editedAlbumIds
+    }
+
+    private fun isEditedCoverKey(
+        key: String,
+        affectedSongIds: Set<Long>,
+        editedAlbumIds: Set<Long>,
+        affectedSongs: List<Song>
+    ): Boolean {
+        return when {
+            key.startsWith("nowplaying:song:") ->
+                key.removePrefix("nowplaying:song:")
+                    .substringBefore(':')
+                    .toLongOrNull()
+                    ?.let { it in affectedSongIds } == true
+            key.startsWith("album::") ->
+                key.substringAfter("albumId=", "")
+                    .substringBefore('|')
+                    .toLongOrNull()
+                    ?.let { it in editedAlbumIds } == true
+            // Inner composite source for playlist/genre/year
+            // covers, keyed by album id.
+            key.startsWith("playlist-preview::id=") ->
+                key.removePrefix("playlist-preview::id=")
+                    .substringBefore('|')
+                    .toLongOrNull()
+                    ?.let { it in editedAlbumIds } == true
+            // Artist tile falling back to this album's art.
+            key.startsWith("artist::") -> editedAlbumIds.any {
+                key.contains(
+                    "|coverUri=content://media/external/audio/" +
+                        "albumart/$it|"
+                )
+            }
+            key.startsWith("song::") ->
+                affectedSongs.any { song ->
+                    key.contains("|uri=${song.uri}|path=${song.data}|")
+                } || target.contents.any { content ->
+                    // Fallback if the pre-edit snapshot failed
+                    // for this song: uri/path are still known.
+                    content.id in affectedSongIds && key.contains(
+                        "|uri=${content.uri}|path=${content.path}|"
+                    )
+                }
+            else -> false
+        }
+    }
+
+    private fun audioCoverKey(
+        isAlbum: Boolean,
+        albumId: Long,
+        song: Song,
+        folderArt: Boolean
+    ): String {
+        return buildString {
+            append(if (isAlbum) "album::" else "song::")
+            append("albumId=").append(albumId)
+            append("|uri=").append(song.uri.toString())
+            append("|path=").append(song.data)
+            append("|folderArt=").append(folderArt)
+            append("|lastModified=").append(song.rawDateModified)
+        }
     }
 
     fun loadContent() = viewModelScope.launch(Dispatchers.IO + ioHandler) {
