@@ -19,6 +19,9 @@ package com.mardous.booming.ui.screen.queue
 
 import android.annotation.SuppressLint
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -26,6 +29,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,10 +70,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -103,7 +112,6 @@ import com.mardous.booming.playback.QUEUE_DEBOUNCE
 import com.mardous.booming.ui.adapters.PlayingIndicatorState
 import com.mardous.booming.ui.adapters.playingIndicatorState
 import androidx.core.graphics.ColorUtils
-import com.mardous.booming.ui.component.compose.AnimatedEqBars
 import com.mardous.booming.ui.component.compose.BottomSheetDialogSurface
 import com.mardous.booming.ui.component.compose.MediaImage
 import com.mardous.booming.ui.component.compose.ObserveAsEvent
@@ -115,6 +123,7 @@ import com.mardous.booming.ui.screen.player.PlayerViewModel
 import com.mardous.booming.util.LOCKED_QUEUE
 import com.mardous.booming.util.Preferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -129,6 +138,8 @@ import my.nanihadesuka.compose.ScrollbarSettings
 import org.koin.compose.viewmodel.koinActivityViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 
 @SuppressLint("LocalContextGetResourceValueCall")
@@ -1038,7 +1049,7 @@ fun QueueScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (isActiveCurrentSong) {
-                                            AnimatedEqBars(
+                                            QueueEqBars(
                                                 color = highlightColor?.let { Color(it) }
                                                     ?: contentColor,
                                                 // Queue own code: only
@@ -1047,13 +1058,11 @@ fun QueueScreen(
                                                 // buffering and the
                                                 // song-change transition
                                                 // settle to all-small
-                                                // bars, then grow
+                                                // bars and then stop
+                                                // redrawing, and grow
                                                 // smoothly on play.
                                                 isPlaying = indicatorState ==
                                                     PlayingIndicatorState.PLAYING,
-                                                barCount = 4,
-                                                barWidth = 3.dp,
-                                                gap = 2.dp,
                                                 modifier = Modifier.size(
                                                     width = 18.dp, height = 16.dp
                                                 )
@@ -1370,4 +1379,113 @@ private fun adjustQueueHighlightContrast(raw: Int, background: Int): Int {
         if (hsl[2] == 0f || hsl[2] == 1f) break
     }
     return adjusted
+}
+
+/**
+ * Queue's own EQ bars (#31), kept in this screen instead of
+ * the shared animated component: that component's infinite
+ * transition kept redrawing the Canvas every frame even
+ * while paused/buffering, when the bars are meant to sit
+ * still as all-small bars. Here the phase only runs while
+ * actually playing, plus the short settle to small bars on
+ * pause; once settled nothing animates or redraws until
+ * playback resumes. A row scrolled off screen leaves the
+ * composition, which cancels the effect. Scrolling with
+ * the row visible does not pause the bars.
+ */
+@Composable
+private fun QueueEqBars(
+    color: Color,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val barWidthPx = with(density) { 3.dp.toPx() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    val phase = remember { Animatable(0f) }
+    // 0 = all bars small, 1 = full animation height. A row
+    // first composed while playing starts full, as before;
+    // toggling play/pause ramps it, so bars settle to small
+    // instead of freezing mid-height and grow back on play.
+    val activity = remember {
+        Animatable(if (isPlaying) 1f else 0f)
+    }
+    var phaseDirection by remember { mutableIntStateOf(1) }
+
+    LaunchedEffect(isPlaying) {
+        // Same back-and-forth phase as before (0..2pi over
+        // 1800ms, reversing), but driven only while needed:
+        // while playing, and while the bars settle on pause.
+        suspend fun runQueueEqPhase() {
+            while (true) {
+                val target = if (phaseDirection > 0) {
+                    (2f * Math.PI).toFloat()
+                } else {
+                    0f
+                }
+                val distance = abs(target - phase.value)
+                if (distance < 0.001f) {
+                    phaseDirection = -phaseDirection
+                    continue
+                }
+                val duration = (1800f * distance /
+                    (2f * Math.PI).toFloat()).toInt().coerceAtLeast(1)
+                phase.animateTo(
+                    target,
+                    tween(duration, easing = LinearEasing)
+                )
+                phaseDirection = -phaseDirection
+            }
+        }
+        if (isPlaying) {
+            coroutineScope {
+                launch {
+                    activity.animateTo(
+                        1f,
+                        tween(220, easing = FastOutSlowInEasing)
+                    )
+                }
+                runQueueEqPhase()
+            }
+        } else {
+            coroutineScope {
+                val phaseJob = launch { runQueueEqPhase() }
+                activity.animateTo(
+                    0f,
+                    tween(220, easing = FastOutSlowInEasing)
+                )
+                // Settled at small bars: stop the phase so
+                // the Canvas is not redrawn every frame
+                // while paused/buffering.
+                phaseJob.cancel()
+            }
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val t = phase.value
+        val activityValue = activity.value
+        val barCount = 4
+        val totalWidth = barCount * barWidthPx +
+            (barCount - 1) * gapPx
+        var x = (size.width - totalWidth) / 2f
+        repeat(barCount) { i ->
+            val barPhase = t * (1f + i * 0.35f) + i * 0.8f
+            val wave = (sin(barPhase) + 1f) * 0.5f
+            val shaped = wave * wave
+            // activity 0 -> every bar exactly 0.20 of the
+            // height (all small, never zero), as before.
+            val fraction = 0.10f + 0.85f * shaped * activityValue +
+                0.10f * (1f - activityValue)
+            val barHeight = size.height * fraction
+            val y = (size.height - barHeight) / 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(x, y),
+                size = Size(barWidthPx, barHeight),
+                cornerRadius = CornerRadius(barWidthPx / 2f)
+            )
+            x += barWidthPx + gapPx
+        }
+    }
 }

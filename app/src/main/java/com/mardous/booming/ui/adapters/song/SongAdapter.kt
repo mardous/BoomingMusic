@@ -19,6 +19,7 @@ package com.mardous.booming.ui.adapters.song
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import android.graphics.Rect
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
@@ -54,6 +55,7 @@ import com.mardous.booming.extensions.showToast
 import com.mardous.booming.extensions.utilities.buildInfoString
 import com.mardous.booming.ui.ISongCallback
 import com.mardous.booming.ui.component.base.AbsMultiSelectAdapter
+import com.mardous.booming.ui.component.base.AbsSlidingMusicPanelActivity
 import com.mardous.booming.ui.component.base.MediaEntryViewHolder
 import com.mardous.booming.ui.component.menu.OnClickMenu
 import com.mardous.booming.ui.screen.player.PlayerViewModel
@@ -160,6 +162,27 @@ open class SongAdapter(
     )
     private val attachedRecyclerViews: MutableSet<RecyclerView> =
         Collections.newSetFromMap(WeakHashMap())
+    // Songs list own EQ visibility gate (#31): the bars only
+    // animate while this row is actually on screen and not
+    // covered by the sliding player sheet. Kept separate in
+    // this adapter, like the rest of its indicator code, so a
+    // change here cannot break another screen's logic.
+    // Gate states: 0 = hidden/stopped, 1 = visible playing,
+    // 2 = visible paused (static small bars).
+    private val songsEqScrollListeners =
+        WeakHashMap<RecyclerView, RecyclerView.OnScrollListener>()
+    private val songsEqLayoutListeners =
+        WeakHashMap<RecyclerView, View.OnLayoutChangeListener>()
+    private val songsEqGateStates = WeakHashMap<ViewHolder, Int>()
+    private val songsEqVisibleRect = Rect()
+    private val songsItemVisibleRect = Rect()
+    private val songsSheetVisibleRect = Rect()
+    private val songsEqLocation = IntArray(2)
+    private var songsEqSheetListenerRegistered = false
+    private val songsEqSheetLayoutListener =
+        View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            refreshSongsEqVisibility()
+        }
     // Last collector emission, so a color-mode switch can
     // re-resolve immediately: the collector itself only
     // re-runs on song/isPlaying/scheme emissions, and a mode
@@ -234,6 +257,31 @@ open class SongAdapter(
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         attachedRecyclerViews.add(recyclerView)
+        if (recyclerView !in songsEqScrollListeners) {
+            // Scrolling itself never pauses a visible EQ (that
+            // was declined); this only stops it once the row
+            // has scrolled off screen, and restarts it when
+            // the row comes back.
+            val scrollListener = object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(
+                    recyclerView: RecyclerView,
+                    dx: Int,
+                    dy: Int
+                ) {
+                    refreshSongsEqVisibility()
+                }
+            }
+            songsEqScrollListeners[recyclerView] = scrollListener
+            recyclerView.addOnScrollListener(scrollListener)
+        }
+        if (recyclerView !in songsEqLayoutListeners) {
+            val layoutListener = View.OnLayoutChangeListener {
+                    _, _, _, _, _, _, _, _, _ ->
+                refreshSongsEqVisibility()
+            }
+            songsEqLayoutListeners[recyclerView] = layoutListener
+            recyclerView.addOnLayoutChangeListener(layoutListener)
+        }
         if (recyclerView !in windowAttachListeners) {
             // The listener captures only this adapter, never the
             // RecyclerView (it arrives as the callback view), so
@@ -280,6 +328,7 @@ open class SongAdapter(
         if (lifecycleOwner?.lifecycle?.currentState == Lifecycle.State.DESTROYED) {
             return
         }
+        registerSongsEqSheetListener()
         if (!modeListenerRegistered) {
             Preferences.registerOnSharedPreferenceChangeListener(
                 modeChangeListener
@@ -527,6 +576,7 @@ open class SongAdapter(
     }
 
     private fun stopPlayingIndicator() {
+        unregisterSongsEqSheetListener()
         cancelScheduledPrecompute()
         playingStateJob?.cancel()
         playingStateJob = null
@@ -556,6 +606,12 @@ open class SongAdapter(
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         cancelScheduledPrecompute()
+        songsEqScrollListeners.remove(recyclerView)?.let {
+            recyclerView.removeOnScrollListener(it)
+        }
+        songsEqLayoutListeners.remove(recyclerView)?.let {
+            recyclerView.removeOnLayoutChangeListener(it)
+        }
         windowAttachListeners.remove(recyclerView)?.let {
             recyclerView.removeOnAttachStateChangeListener(it)
         }
@@ -566,6 +622,172 @@ open class SongAdapter(
             scheduleHighlightPrecompute()
         }
         super.onDetachedFromRecyclerView(recyclerView)
+    }
+
+    override fun onViewAttachedToWindow(holder: ViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        // Bind can run before layout, when the EQ has no
+        // on-screen rect yet and the gate keeps it stopped.
+        // Re-check after attach/layout so a visible playing
+        // row starts animating without needing a scroll.
+        holder.itemView.post {
+            refreshSongsEqVisibility(forceHolder = holder)
+        }
+    }
+
+    override fun onViewDetachedFromWindow(holder: ViewHolder) {
+        // Off-screen/recycled rows never keep animating.
+        holder.playingEq?.showSmallBars()
+        songsEqGateStates[holder] = 0
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        holder.playingEq?.apply {
+            isInvisible = true
+            showSmallBars()
+            contentDescription = null
+        }
+        songsEqGateStates[holder] = 0
+        super.onViewRecycled(holder)
+    }
+
+    private fun registerSongsEqSheetListener() {
+        if (songsEqSheetListenerRegistered) return
+        val sheet = (activity as? AbsSlidingMusicPanelActivity)
+            ?.slidingPanel ?: return
+        sheet.addOnLayoutChangeListener(songsEqSheetLayoutListener)
+        songsEqSheetListenerRegistered = true
+    }
+
+    private fun unregisterSongsEqSheetListener() {
+        if (!songsEqSheetListenerRegistered) return
+        (activity as? AbsSlidingMusicPanelActivity)?.slidingPanel
+            ?.removeOnLayoutChangeListener(songsEqSheetLayoutListener)
+        songsEqSheetListenerRegistered = false
+    }
+
+    // Songs list own visibility check: true only when part
+    // of the EQ is inside the row's visible rect (so a row
+    // scrolled above/below the viewport fails) and that
+    // visible part is not fully covered by the sliding
+    // player sheet (expanded player, or the mini player over
+    // the bottom rows). A partially visible EQ still counts
+    // as visible and keeps animating, including mid-scroll.
+    private fun songsEqIsActuallyVisible(holder: ViewHolder): Boolean {
+        val eq = holder.playingEq ?: return false
+        if (!eq.isAttachedToWindow || !holder.itemView.isShown) {
+            return false
+        }
+        if (eq.width <= 0 || eq.height <= 0) return false
+        if (!holder.itemView.getGlobalVisibleRect(songsItemVisibleRect) ||
+            songsItemVisibleRect.isEmpty
+        ) {
+            return false
+        }
+        // The EQ's own visibility flag is the gate output, so
+        // measure its rect from its screen location instead of
+        // getGlobalVisibleRect, which would always fail while
+        // the gate has it INVISIBLE and it could never restart.
+        eq.getLocationOnScreen(songsEqLocation)
+        songsEqVisibleRect.set(
+            songsEqLocation[0],
+            songsEqLocation[1],
+            songsEqLocation[0] + eq.width,
+            songsEqLocation[1] + eq.height
+        )
+        if (!songsEqVisibleRect.intersect(songsItemVisibleRect) ||
+            songsEqVisibleRect.isEmpty
+        ) {
+            return false
+        }
+        val sheet = (activity as? AbsSlidingMusicPanelActivity)
+            ?.slidingPanel ?: return true
+        if (!sheet.isShown ||
+            !sheet.getGlobalVisibleRect(songsSheetVisibleRect) ||
+            songsSheetVisibleRect.isEmpty
+        ) {
+            return true
+        }
+        return !songsSheetVisibleRect.contains(songsEqVisibleRect)
+    }
+
+    // Songs list own gate: visible + actually playing
+    // animates; visible + paused/buffering/transition shows
+    // static small bars; hidden, covered, checked or
+    // non-current stops immediately (INVISIBLE also cancels
+    // the settle animation, so a covered row does not keep
+    // redrawing while it shrinks). The reserved slot size
+    // never changes, so the title width does not shift.
+    private fun applySongsEqVisibility(
+        holder: ViewHolder,
+        song: Song,
+        isChecked: Boolean,
+        force: Boolean = false
+    ) {
+        val eq = holder.playingEq ?: return
+        val isCurrentSong = song.id != -1L && song.id == playingSongId
+        val state = when {
+            !isCurrentSong || isChecked -> 0
+            isPlayingNow && songsEqIsActuallyVisible(holder) -> 1
+            !isPlayingNow && songsEqIsActuallyVisible(holder) -> 2
+            else -> 0
+        }
+        if (!force && songsEqGateStates[holder] == state) return
+        songsEqGateStates[holder] = state
+        when (state) {
+            1 -> {
+                eq.isInvisible = false
+                eq.isAnimating = true
+            }
+            2 -> {
+                eq.isInvisible = false
+                eq.showSmallBars()
+            }
+            else -> {
+                if (isCurrentSong && !isChecked && isPlayingNow) {
+                    // Covered/off-screen while playing:
+                    // INVISIBLE cancels the animators at
+                    // once (no unseen redraw, not even the
+                    // settle) and snaps activity to full,
+                    // so uncovering resumes at full height.
+                    eq.isAnimating = true
+                    eq.isInvisible = true
+                } else {
+                    eq.isAnimating = false
+                    eq.isInvisible = true
+                }
+            }
+        }
+    }
+
+    private fun refreshSongsEqVisibility(
+        forceHolder: ViewHolder? = null
+    ) {
+        for (recyclerView in attachedRecyclerViews.toList()) {
+            if (!recyclerView.isAttachedToWindow) continue
+            for (i in 0 until recyclerView.childCount) {
+                val child = recyclerView.getChildAt(i)
+                if (child.layoutParams !is RecyclerView.LayoutParams) {
+                    continue
+                }
+                val holder = try {
+                    recyclerView.getChildViewHolder(child)
+                } catch (e: ClassCastException) {
+                    continue
+                } as? ViewHolder ?: continue
+                if (holder.bindingAdapter !== this) continue
+                val position = holder.bindingAdapterPosition
+                if (position == RecyclerView.NO_POSITION) continue
+                val song = dataSet.getOrNull(position) ?: continue
+                applySongsEqVisibility(
+                    holder,
+                    song,
+                    isChecked(song),
+                    force = holder === forceHolder
+                )
+            }
+        }
     }
 
     /**
@@ -1078,13 +1300,19 @@ open class SongAdapter(
                 // until the new song really starts) settle to
                 // all-small bars instead of freezing mid-height;
                 // playback starting grows them back smoothly.
-                if (isPlayingNow) {
-                    isAnimating = true
-                } else {
-                    showSmallBars()
-                }
+                // Songs list own code: animate only while
+                // audio is actually playing AND the row is
+                // on screen and uncovered. Paused, buffering
+                // and the song-change transition settle to
+                // all-small bars; hidden/covered rows stop
+                // at once instead of redrawing unseen.
+                applySongsEqVisibility(
+                    holder, song, isChecked, force = true
+                )
             } else {
-                showSmallBars()
+                applySongsEqVisibility(
+                    holder, song, isChecked, force = true
+                )
             }
         }
     }
