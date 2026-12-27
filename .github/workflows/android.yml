@@ -64,7 +64,13 @@ jobs:
         echo "LASTFM_API_KEY=${LASTFM_API_KEY}" >> $PROPERTIES_FILE
         echo "LASTFM_SECRET=${LASTFM_SECRET}" >> $PROPERTIES_FILE
 
-    - name: Build with Gradle
+    # CI has no release keystore, so the release build type is
+    # debug-signed (see app/build.gradle.kts). These APKs are for
+    # testing only and must not be distributed as a release; the
+    # verify step below fails if that ever stops being true.
+    # RELEASE_TYPE=CI only sets IS_CI_BUILD / the version git hash;
+    # ABI splits stay enabled so all 5 APKs are produced.
+    - name: Build with Gradle (debug-signed CI APKs, do not distribute)
       run: |
         if [ "$EVENT_NAME" = "pull_request" ]; then
           ./gradlew assembleGithubDebug
@@ -73,6 +79,7 @@ jobs:
         fi
       env:
         EVENT_NAME: ${{ github.event_name }}
+        RELEASE_TYPE: "CI"
 
     - name: Collect GitHub APKs
       run: |
@@ -87,6 +94,23 @@ jobs:
         COUNT=$(ls dist/*.apk | wc -l)
         echo "Collected $COUNT APKs"
         test "$COUNT" -eq 5
+
+    # Guard the debug-signed contract above: every collected APK
+    # must carry the Android debug certificate. If a real release
+    # keystore is ever wired into CI, this fails instead of
+    # silently uploading release-signed APKs as CI artifacts.
+    - name: Verify APKs are debug-signed
+      run: |
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+        test -n "$APKSIGNER"
+        for apk in dist/*.apk; do
+          echo "Checking $apk"
+          "$APKSIGNER" verify --print-certs "$apk" | grep -q "CN=Android Debug" || {
+            echo "::error::$apk is not debug-signed (CN=Android Debug not found)"
+            exit 1
+          }
+        done
+        echo "All APKs are debug-signed"
 
     # Upload each APK as its own artifact, same as Build APKs,
     # so push builds need no separate manual workflow run.
