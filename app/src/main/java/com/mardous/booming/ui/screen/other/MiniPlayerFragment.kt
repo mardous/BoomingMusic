@@ -144,6 +144,16 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // actual color immediately instead of waiting for scheme
     // generation again.
     private val titleColorCache = mutableMapOf<TitleColorCacheKey, Int>()
+    // Exact scheme source colors alongside the title cache,
+    // keyed identically (identity + mode + background +
+    // date + night). Title/control colors for any style
+    // derive from these without reloading the cover
+    // palette, so a style switch (or a control-cache miss
+    // with the title already cached) no longer repeats
+    // palette work. Same 128 LRU cap and cover-edit
+    // eviction as the title/control caches.
+    private val schemeColorCache =
+        mutableMapOf<TitleColorCacheKey, MiniSchemeColors>()
 
     // Mini Player own LRU cache access: a color that is
     // actually used, or newly stored, becomes most-recent;
@@ -216,6 +226,18 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val playPauseColor: Int,
         val ringColor: Int,
         val ringTrackColor: Int
+    )
+
+    // The scheme colors title/control resolution reads:
+    // Material You title/emphasis is primary, Vibrant
+    // title/emphasis and skip/play are on-surface, and
+    // the ring track is on-surface-variant. Storing just
+    // these keeps derivation exact -- same inputs, same
+    // contrast guards, same outputs as the live scheme.
+    private data class MiniSchemeColors(
+        val primaryColor: Int,
+        val onSurfaceColor: Int,
+        val onSurfaceVariantColor: Int
     )
 
     @SuppressLint("ClickableViewAccessibility")
@@ -333,6 +355,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                 }
                 controlColorCache.keys.removeAll {
                     it.titleKey.songId in editedIds
+                }
+                schemeColorCache.keys.removeAll {
+                    it.songId in editedIds
                 }
                 cancelStalePrecomputeJobs {
                     it.songId in editedIds
@@ -582,6 +607,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             storeMiniTitleColor(
                 cacheKey, resolvedColor, song.id
             )
+            storeSchemeColors(cacheKey, scheme, song.id)
         }
         // Null = pending theme color: keep the default title
         // color until the real color is ready.
@@ -642,8 +668,10 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         )
         if (resolved != null) {
             storeControlColor(cacheKey, resolved, song.id)
+            storeSchemeColors(cacheKey.titleKey, scheme, song.id)
         }
         val colors = resolved ?: controlColorsFromCache(cacheKey)
+            ?: deriveControlColors(cacheKey, style, background)
         if (colors == null) {
             restoreDefaultControlColors()
             controlsPending = true
@@ -687,38 +715,54 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         ) {
             return null
         }
+        return resolveControlColorsFromSource(
+            MiniSchemeColors(
+                scheme.primaryColor,
+                scheme.onSurfaceColor,
+                scheme.onSurfaceVariantColor
+            ),
+            preferredMode, style, background
+        )
+    }
+
+    private fun resolveControlColorsFromSource(
+        source: MiniSchemeColors,
+        preferredMode: PlayerColorScheme.Mode,
+        style: NowPlayingScreen,
+        background: Int
+    ): MiniControlColors? {
         val emphasis = if (preferredMode.isVibrant) {
-            scheme.onSurfaceColor
+            source.onSurfaceColor
         } else {
-            scheme.primaryColor
+            source.primaryColor
         }
         val colors = when (style) {
             NowPlayingScreen.Default,
             NowPlayingScreen.Plain,
             NowPlayingScreen.M3 -> MiniControlColors(
-                skipColor = scheme.onSurfaceColor,
+                skipColor = source.onSurfaceColor,
                 playPauseColor = emphasis,
                 ringColor = emphasis,
-                ringTrackColor = scheme.onSurfaceVariantColor
+                ringTrackColor = source.onSurfaceVariantColor
             )
             NowPlayingScreen.Peek -> MiniControlColors(
-                skipColor = scheme.onSurfaceColor,
-                playPauseColor = scheme.onSurfaceColor,
+                skipColor = source.onSurfaceColor,
+                playPauseColor = source.onSurfaceColor,
                 ringColor = emphasis,
-                ringTrackColor = scheme.onSurfaceVariantColor
+                ringTrackColor = source.onSurfaceVariantColor
             )
             NowPlayingScreen.Expressive -> MiniControlColors(
-                skipColor = scheme.primaryColor,
-                playPauseColor = scheme.primaryColor,
-                ringColor = scheme.primaryColor,
-                ringTrackColor = scheme.onSurfaceVariantColor
+                skipColor = source.primaryColor,
+                playPauseColor = source.primaryColor,
+                ringColor = source.primaryColor,
+                ringTrackColor = source.onSurfaceVariantColor
             )
             NowPlayingScreen.Gradient,
             NowPlayingScreen.FullCover -> MiniControlColors(
-                skipColor = scheme.onSurfaceColor,
-                playPauseColor = scheme.onSurfaceColor,
-                ringColor = scheme.onSurfaceColor,
-                ringTrackColor = scheme.onSurfaceVariantColor
+                skipColor = source.onSurfaceColor,
+                playPauseColor = source.onSurfaceColor,
+                ringColor = source.onSurfaceColor,
+                ringTrackColor = source.onSurfaceVariantColor
             )
         }
         val usable = listOf(
@@ -774,6 +818,94 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             } ?: break
             controlColorCache.remove(eldest)
         }
+    }
+
+    private fun schemeColorsFromCache(
+        cacheKey: TitleColorCacheKey
+    ): MiniSchemeColors? {
+        val colors = schemeColorCache.remove(cacheKey) ?: return null
+        schemeColorCache[cacheKey] = colors
+        return colors
+    }
+
+    private fun storeSchemeColors(
+        cacheKey: TitleColorCacheKey,
+        scheme: PlayerColorScheme,
+        protectedSongId: Long
+    ) {
+        storeSchemeColors(
+            cacheKey,
+            MiniSchemeColors(
+                scheme.primaryColor,
+                scheme.onSurfaceColor,
+                scheme.onSurfaceVariantColor
+            ),
+            protectedSongId
+        )
+    }
+
+    private fun storeSchemeColors(
+        cacheKey: TitleColorCacheKey,
+        colors: MiniSchemeColors,
+        protectedSongId: Long
+    ) {
+        val usable = listOf(
+            colors.primaryColor, colors.onSurfaceColor,
+            colors.onSurfaceVariantColor
+        ).all { color -> color != 0 && Color.alpha(color) != 0 }
+        if (!usable) return
+        schemeColorCache.remove(cacheKey)
+        schemeColorCache[cacheKey] = colors
+        while (schemeColorCache.size > TITLE_COLOR_CACHE_MAX) {
+            val eldest = schemeColorCache.keys.firstOrNull {
+                it != cacheKey && it.songId != protectedSongId
+            } ?: schemeColorCache.keys.firstOrNull {
+                it != cacheKey
+            } ?: break
+            schemeColorCache.remove(eldest)
+        }
+    }
+
+    // Control colors from cached scheme source colors: no
+    // cover load, no palette work, exact same mapping and
+    // contrast guard as the live scheme path. Null when
+    // the scheme source is not cached (evicted or never
+    // computed), where palette precompute stays the
+    // fallback.
+    private fun deriveControlColors(
+        cacheKey: ControlColorCacheKey,
+        style: NowPlayingScreen,
+        background: Int
+    ): MiniControlColors? {
+        val source = schemeColorsFromCache(cacheKey.titleKey)
+            ?: return null
+        val colors = resolveControlColorsFromSource(
+            source, cacheKey.titleKey.mode, style, background
+        ) ?: return null
+        storeControlColor(
+            cacheKey, colors, cacheKey.titleKey.songId
+        )
+        return colors
+    }
+
+    // Title color from cached scheme source colors, same
+    // raw pick and 4.5 guard as resolveTitleColor.
+    private fun deriveTitleColor(
+        cacheKey: TitleColorCacheKey,
+        background: Int
+    ): Int? {
+        val source = schemeColorsFromCache(cacheKey) ?: return null
+        val raw = when (cacheKey.mode) {
+            PlayerColorScheme.Mode.MaterialYou,
+            PlayerColorScheme.Mode.MaterialYouEnhanced ->
+                source.primaryColor
+            PlayerColorScheme.Mode.VibrantColor,
+            PlayerColorScheme.Mode.VibrantColorEnhanced ->
+                source.onSurfaceColor
+            else -> return null
+        }
+        if (raw == 0 || Color.alpha(raw) == 0) return null
+        return adjustContrast(raw, background, 4.5)
     }
 
     private fun paintControlColors(colors: MiniControlColors) {
@@ -1047,10 +1179,53 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             song.rawDateModified, isNightMode
         )
         val controlCacheKey = ControlColorCacheKey(cacheKey, style)
-        if ((cacheKey in titleColorCache &&
-                controlCacheKey in controlColorCache) ||
-            !precomputingKeys.add(cacheKey)
+        if (cacheKey in titleColorCache &&
+            controlCacheKey in controlColorCache
         ) {
+            return
+        }
+        // Scheme source already cached (title computed
+        // before, or live scheme seen): derive whichever
+        // of title/control is missing synchronously
+        // instead of reloading the cover palette. Only a
+        // scheme-cache miss falls through to palette work.
+        if (cacheKey in schemeColorCache) {
+            val derivedTitle = if (cacheKey in titleColorCache) {
+                miniTitleColorFromCache(cacheKey)
+            } else {
+                deriveTitleColor(cacheKey, background)?.also {
+                    storeMiniTitleColor(cacheKey, it, song.id)
+                }
+            }
+            val derivedControls =
+                controlColorsFromCache(controlCacheKey)
+                    ?: deriveControlColors(
+                        controlCacheKey, style, background
+                    )
+            if (derivedTitle != null && derivedControls != null) {
+                val currentBinding = _binding
+                if (currentBinding != null &&
+                    song.id == playerViewModel.currentSong.id &&
+                    song.data == playerViewModel.currentSong.data &&
+                    song.volumeName ==
+                    playerViewModel.currentSong.volumeName
+                ) {
+                    if (currentBinding.songTitle.currentTextColor ==
+                        defaultTitleColor
+                    ) {
+                        currentBinding.songTitle.setTextColor(
+                            derivedTitle
+                        )
+                    }
+                    if (controlsPending) {
+                        paintControlColors(derivedControls)
+                        controlsPending = false
+                    }
+                }
+                return
+            }
+        }
+        if (!precomputingKeys.add(cacheKey)) {
             return
         }
         // Activity context, not application: scheme generation
@@ -1080,7 +1255,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                 // neighbour jobs are not blocked, and
                 // cancellation (stale neighbour/mode, view
                 // destroyed) stops the retry at once.
-                var colors: Pair<Int, MiniControlColors?>? = null
+                var colors: Triple<Int, MiniControlColors?, MiniSchemeColors>? = null
                 var attempt = 0
                 while (true) {
                     attempt++
@@ -1108,6 +1283,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                 }
                 val color = colors?.first
                 val controlColors = colors?.second
+                val schemeColors = colors?.third
                 // Cancelled while palette work was blocking
                 // (stale neighbour/mode): do not cache or
                 // repaint from a superseded job.
@@ -1130,6 +1306,12 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                     if (controlColors != null) {
                         storeControlColor(
                             controlCacheKey, controlColors,
+                            playerViewModel.currentSong.id
+                        )
+                    }
+                    if (schemeColors != null) {
+                        storeSchemeColors(
+                            cacheKey, schemeColors,
                             playerViewModel.currentSong.id
                         )
                     }
@@ -1201,7 +1383,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         mode: PlayerColorScheme.Mode,
         background: Int,
         style: NowPlayingScreen
-    ): Pair<Int, MiniControlColors?>? {
+    ): Triple<Int, MiniControlColors?, MiniSchemeColors>? {
         val result = SingletonImageLoader.get(context).execute(
             ImageRequest.Builder(context)
                 .data(song)
@@ -1230,7 +1412,14 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val controlColors = resolveControlColors(
             scheme, song.id, mode, style, background
         )
-        return titleColor to controlColors
+        return Triple(
+            titleColor, controlColors,
+            MiniSchemeColors(
+                scheme.primaryColor,
+                scheme.onSurfaceColor,
+                scheme.onSurfaceVariantColor
+            )
+        )
     }
 
     private fun updatePlayPause(isPlaying: Boolean, buttonStyle: NowPlayingButtonStyle) {
