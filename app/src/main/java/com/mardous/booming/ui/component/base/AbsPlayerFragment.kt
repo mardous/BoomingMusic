@@ -132,11 +132,6 @@ private const val REVEAL_STALENESS_MS = 2500L
  * repeat-one songs would otherwise restart the circle constantly). */
 private const val RESTART_REVEAL_THROTTLE_MS = 900L
 
-/** How long a manual scrub/seek-back to the start suppresses the
- * restart reveal it would otherwise trigger (see
- * [AbsPlayerFragment.suppressNextRestartReveal]). */
-private const val SCRUB_RESTART_SUPPRESS_MS = 1500L
-
 /** Grace period for the correct-mode scheme to arrive before a
  * stale-mode scheme is applied as a fallback (style switch). */
 private const val STALE_MODE_FALLBACK_MS = 1500L
@@ -236,11 +231,6 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
     // When the running reveal started (uptime), for throttling
     // pathological tiny-song repeat-one reveal loops.
     private var lastRevealStartAtMs: Long = 0L
-    // Manual scrub/seek-back to the start is positioning, not a song
-    // change: the restart nonce bump it triggers must not reveal.
-    // Armed by the controls fragment just before issuing the seek;
-    // automatic repeat-one/all restarts are not armed and reveal.
-    private var suppressRestartRevealUntilMs: Long = 0L
     // Queue entry last seen by the position collector and when it
     // changed, so a scheme generated slowly for that entry can be
     // told apart from one that arrived promptly (staleness window).
@@ -678,19 +668,6 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         }
     }
 
-    /**
-     * Arms suppression of the restart reveal for a manual seek to
-     * the start (seekbar scrub, seek-back landing at 0). Scrubbing
-     * is positioning within the same song, not a song change, so it
-     * must not reveal — consistently, whether the scrub started
-     * past the restart threshold or within the first seconds.
-     * Automatic repeat restarts never arm this and still reveal.
-     */
-    internal fun suppressNextRestartReveal() {
-        suppressRestartRevealUntilMs =
-            android.os.SystemClock.uptimeMillis() + SCRUB_RESTART_SUPPRESS_MS
-    }
-
     /** True while [view] has a tint animator running. */
     internal fun isTintAnimationRunningFor(view: View): Boolean =
         view in activeTintViews
@@ -971,13 +948,10 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             schemeSongId != null && schemeSongId == trackedEntrySongId &&
             scheme.queueIndex == trackedEntryIndex &&
             nowMs - trackedEntryChangedAtMs > REVEAL_STALENESS_MS
-        // Manual scrub/seek-back to the start armed suppression
-        // just before the seek (see suppressNextRestartReveal).
-        val scrubRestartSuppressed = isNonceOnlyChange &&
-            nowMs < suppressRestartRevealUntilMs
-        if (scrubRestartSuppressed) {
-            suppressRestartRevealUntilMs = 0L
-        }
+        // Manual scrub/seek-back to the start never reaches here
+        // as a nonce bump: PlayerViewModel marks manual seeks and
+        // does not count them as restarts, so only previous-button
+        // restarts and automatic repeats arrive as nonce changes.
         // Tiny repeat-one songs restart faster than the reveal
         // itself; throttle those restart circles so they do not
         // churn the GPU in a loop. Genuine song changes (rapid
@@ -989,7 +963,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         // not even paint the reveal overlay for one frame.
         val shouldReveal = scheme.mode.isEnhanced && isSongChange &&
             !effectiveSuppress && revealEligible && animatorScale > 0f &&
-            !schemeIsStale && !scrubRestartSuppressed &&
+            !schemeIsStale &&
             !restartRevealThrottled
         val effectiveDurationMs =
             (scheme.mode.preferredAnimDuration * animatorScale).toLong()
@@ -1941,7 +1915,6 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         firstSchemeCatchUpPending = false
         catchUpTransitionCount = -1L
         lastRevealStartAtMs = 0L
-        suppressRestartRevealUntilMs = 0L
         trackedEntrySongId = -1L
         trackedEntryIndex = -1
         trackedEntryChangedAtMs = 0L
@@ -2043,9 +2016,8 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             }
 
             NowPlayingAction.SeekBackward -> {
-                if (playerViewModel.progress > 3000L) {
-                    suppressNextRestartReveal()
-                }
+                // Manual positioning; PlayerViewModel.seekBack
+                // marks it so landing at the start does not reveal.
                 playerViewModel.seekBack()
                 true
             }

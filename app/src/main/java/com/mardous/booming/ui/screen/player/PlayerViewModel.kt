@@ -3,6 +3,7 @@ package com.mardous.booming.ui.screen.player
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.liveData
@@ -251,6 +252,18 @@ class PlayerViewModel(
     var playlistChangeTransitionCount: Long = -1L
         private set
 
+    // Manual positioning seeks (progress-bar scrub, lyrics tap,
+    // seek-back landing at the start) reach the player as the same
+    // SEEK discontinuity as a previous-button restart, so the
+    // discontinuity alone cannot tell them apart. The seek entry
+    // points below record a short-lived marker before issuing a
+    // manual seek to the start; onPositionDiscontinuity consumes
+    // it and does not count that seek as a restart. Previous/next
+    // taps clear the marker first, so they still reveal even right
+    // after a scrub. Main-thread only, like the counters above.
+    private var manualSeekRestartSuppressUntilMs: Long = 0L
+    private var manualSeekRestartMediaItemIndex: Int = -1
+
     // Latest open-queue request wins: rapid album taps launched
     // overlapping IO conversions and whichever finished last (not
     // the last tapped) replaced the queue. A request made before
@@ -401,6 +414,9 @@ class PlayerViewModel(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        // A real item transition (next/previous/auto/repeat/queue
+        // replace) supersedes any manual-seek marker.
+        clearManualSeekRestartSuppression()
         when (reason) {
             Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
             Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
@@ -449,20 +465,30 @@ class PlayerViewModel(
         reason: Int
     ) {
         // Previous-restart: seekToPrevious past the restart
-        // threshold (and any seek back to the very start from well
-        // into the song) restarts the same entry without a media
-        // item transition, so nothing else would run the reveal.
-        // Treat it like a repeat restart. A seek within the first
-        // seconds, or to a different entry (that arrives as a SEEK
-        // transition), does not count.
+        // threshold restarts the same entry without a media item
+        // transition, so nothing else would run the reveal. Treat
+        // it like a repeat restart. A manual scrub/seek-back to
+        // the start arrives identically, but seekTo/seekBack armed
+        // the marker above: that is positioning within the same
+        // song, not a song change, so it must not reveal. A seek
+        // within the first seconds, or to a different entry (that
+        // arrives as a SEEK transition), does not count either.
         if (reason == Player.DISCONTINUITY_REASON_SEEK &&
             oldPosition.mediaItemIndex == newPosition.mediaItemIndex &&
             oldPosition.positionMs > RESTART_SEEK_FROM_MS &&
             newPosition.positionMs < RESTART_SEEK_TO_MS
         ) {
-            genuineTransitionCount++
-            playlistChangeTransitionCount = genuineTransitionCount
-            bumpRevealNonce(publishOnCurrentScheme = true)
+            val isManualSeekToStart =
+                SystemClock.uptimeMillis() < manualSeekRestartSuppressUntilMs &&
+                    (manualSeekRestartMediaItemIndex == -1 ||
+                        newPosition.mediaItemIndex ==
+                        manualSeekRestartMediaItemIndex)
+            clearManualSeekRestartSuppression()
+            if (!isManualSeekToStart) {
+                genuineTransitionCount++
+                playlistChangeTransitionCount = genuineTransitionCount
+                bumpRevealNonce(publishOnCurrentScheme = true)
+            }
         }
     }
 
@@ -563,23 +589,60 @@ class PlayerViewModel(
     }
 
     fun seekToNext() {
+        clearManualSeekRestartSuppression()
         mediaController?.seekToNext()
     }
 
     fun seekToPrevious() {
+        // Previous is a song-change/restart action and must reveal,
+        // even immediately after a scrub to the start.
+        clearManualSeekRestartSuppression()
         mediaController?.seekToPrevious()
     }
 
     fun seekForward() {
+        clearManualSeekRestartSuppression()
         mediaController?.seekForward()
     }
 
     fun seekBack() {
-        mediaController?.seekBack()
+        mediaController?.let { controller ->
+            val targetMs =
+                (controller.contentPosition - controller.seekBackIncrement)
+                    .coerceAtLeast(0L)
+            armManualSeekRestartSuppression(controller, targetMs)
+            controller.seekBack()
+        }
     }
 
     fun seekTo(positionMillis: Long) {
-        mediaController?.seekTo(positionMillis)
+        mediaController?.let { controller ->
+            armManualSeekRestartSuppression(
+                controller,
+                positionMillis.coerceAtLeast(0L)
+            )
+            controller.seekTo(positionMillis)
+        }
+    }
+
+    private fun armManualSeekRestartSuppression(
+        controller: MediaController,
+        targetMs: Long
+    ) {
+        if (controller.contentPosition > RESTART_SEEK_FROM_MS &&
+            targetMs < RESTART_SEEK_TO_MS
+        ) {
+            manualSeekRestartSuppressUntilMs =
+                SystemClock.uptimeMillis() + MANUAL_SEEK_SUPPRESS_MS
+            manualSeekRestartMediaItemIndex = controller.currentMediaItemIndex
+        } else {
+            clearManualSeekRestartSuppression()
+        }
+    }
+
+    private fun clearManualSeekRestartSuppression() {
+        manualSeekRestartSuppressUntilMs = 0L
+        manualSeekRestartMediaItemIndex = -1
     }
 
     /**
@@ -1255,6 +1318,11 @@ class PlayerViewModel(
         // to effectively the start.
         private const val RESTART_SEEK_FROM_MS = 3000L
         private const val RESTART_SEEK_TO_MS = 1000L
+        // How long a manual seek-to-start marker stays valid while
+        // waiting for its position discontinuity. Previous/next
+        // taps clear it immediately, so the window only matters
+        // for seeks that never produce a restart discontinuity.
+        private const val MANUAL_SEEK_SUPPRESS_MS = 3000L
         private const val SCHEME_RETRY_DELAY_MS = 600L
         private const val SCHEME_GENERATION_TIMEOUT_MS = 10_000L
     }

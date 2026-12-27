@@ -237,10 +237,8 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
             SkipButtonTouchHandler.DIRECTION_NEXT -> playerViewModel.seekForward()
             SkipButtonTouchHandler.DIRECTION_PREVIOUS -> {
                 // Seek-back landing at the start is positioning,
-                // not a song change: no restart reveal.
-                if (playerViewModel.progress > 3000L) {
-                    playerFragment?.suppressNextRestartReveal()
-                }
+                // not a song change; PlayerViewModel.seekBack marks
+                // it so no restart reveal runs.
                 playerViewModel.seekBack()
             }
         }
@@ -277,13 +275,10 @@ abstract class AbsPlayerControlsFragment(@LayoutRes layoutRes: Int) : Fragment(l
                 // always apply to the current song.
                 if (startedOn == null || startedOn == playerViewModel.currentSong.id) {
                     // Scrubbing to the start is positioning within
-                    // the same song, not a song change: suppress
-                    // the restart reveal it would trigger from
-                    // past the restart threshold, so scrub-to-0
-                    // behaves the same from any position.
-                    if (slider.value < 1000 && playerViewModel.progress > 3000L) {
-                        playerFragment?.suppressNextRestartReveal()
-                    }
+                    // the same song, not a song change;
+                    // PlayerViewModel.seekTo marks manual seeks so
+                    // scrub-to-0 never runs the restart reveal,
+                    // from any position, playing or paused.
                     playerViewModel.seekTo(slider.value.toLong())
                 }
             }
