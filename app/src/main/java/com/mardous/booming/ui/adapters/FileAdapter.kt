@@ -19,7 +19,6 @@ package com.mardous.booming.ui.adapters
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
-import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.Menu
@@ -37,6 +36,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
 import coil3.load
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.mardous.booming.R
 import com.mardous.booming.coil.DEFAULT_SONG_IMAGE
 import com.mardous.booming.coil.placeholderDrawableRes
@@ -166,22 +166,20 @@ class FileAdapter(
     )
     private val attachedRecyclerViews: MutableSet<RecyclerView> =
         Collections.newSetFromMap(WeakHashMap())
-    // Files list own EQ visibility gate (#31): the bars only
-    // animate while this row is actually on screen and not
-    // covered by the sliding player sheet. Kept separate in
-    // this adapter, like the rest of its indicator code, so a
-    // change here cannot break another screen's logic.
-    // Gate states: 0 = hidden/stopped, 1 = visible playing,
-    // 2 = visible paused (static small bars).
-    private val filesEqScrollListeners =
-        WeakHashMap<RecyclerView, RecyclerView.OnScrollListener>()
-    private val filesEqLayoutListeners =
-        WeakHashMap<RecyclerView, View.OnLayoutChangeListener>()
+    // Files list own EQ gate (#31): a bound current row
+    // always shows its EQ, settled or scrolling. No rect
+    // test: bind can run before layout, when the EQ has no
+    // size or on-screen rect yet, and a rect gate latched
+    // such rows hidden until a scroll happened to refresh
+    // them (build #86 regression). Off-screen/recycled
+    // rows stop via detach/recycle, and the EQ view itself
+    // cancels its animators while detached or INVISIBLE.
+    // Kept separate in this adapter, like the rest of its
+    // indicator code, so a change here cannot break
+    // another screen's logic.
+    // Gate states: 0 = hidden/stopped, 1 = playing,
+    // 2 = paused (static small bars).
     private val filesEqGateStates = WeakHashMap<ViewHolder, Int>()
-    private val filesEqVisibleRect = Rect()
-    private val filesItemVisibleRect = Rect()
-    private val filesSheetVisibleRect = Rect()
-    private val filesEqLocation = IntArray(2)
     private var filesEqSheetListenerRegistered = false
     private val filesEqSheetLayoutListener =
         View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -261,31 +259,6 @@ class FileAdapter(
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
         attachedRecyclerViews.add(recyclerView)
-        if (recyclerView !in filesEqScrollListeners) {
-            // Scrolling itself never pauses a visible EQ (that
-            // was declined); this only stops it once the row
-            // has scrolled off screen, and restarts it when
-            // the row comes back.
-            val scrollListener = object : RecyclerView.OnScrollListener() {
-                override fun onScrolled(
-                    recyclerView: RecyclerView,
-                    dx: Int,
-                    dy: Int
-                ) {
-                    refreshFilesEqVisibility()
-                }
-            }
-            filesEqScrollListeners[recyclerView] = scrollListener
-            recyclerView.addOnScrollListener(scrollListener)
-        }
-        if (recyclerView !in filesEqLayoutListeners) {
-            val layoutListener = View.OnLayoutChangeListener {
-                    _, _, _, _, _, _, _, _, _ ->
-                refreshFilesEqVisibility()
-            }
-            filesEqLayoutListeners[recyclerView] = layoutListener
-            recyclerView.addOnLayoutChangeListener(layoutListener)
-        }
         if (recyclerView !in windowAttachListeners) {
             // The listener captures only this adapter, never the
             // RecyclerView (it arrives as the callback view), so
@@ -610,12 +583,6 @@ class FileAdapter(
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         cancelScheduledPrecompute()
-        filesEqScrollListeners.remove(recyclerView)?.let {
-            recyclerView.removeOnScrollListener(it)
-        }
-        filesEqLayoutListeners.remove(recyclerView)?.let {
-            recyclerView.removeOnLayoutChangeListener(it)
-        }
         windowAttachListeners.remove(recyclerView)?.let {
             recyclerView.removeOnAttachStateChangeListener(it)
         }
@@ -630,10 +597,9 @@ class FileAdapter(
 
     override fun onViewAttachedToWindow(holder: ViewHolder) {
         super.onViewAttachedToWindow(holder)
-        // Bind can run before layout, when the EQ has no
-        // on-screen rect yet and the gate keeps it stopped.
-        // Re-check after attach/layout so a visible playing
-        // row starts animating without needing a scroll.
+        // Re-check after attach so a row bound while the
+        // player was expanded, or before playback state
+        // settled, paints its EQ without needing a scroll.
         holder.itemView.post {
             refreshFilesEqVisibility(forceHolder = holder)
         }
@@ -671,58 +637,27 @@ class FileAdapter(
         filesEqSheetListenerRegistered = false
     }
 
-    // Files list own visibility check: true only when part
-    // of the EQ is inside the row's visible rect (so a row
-    // scrolled above/below the viewport fails) and that
-    // visible part is not fully covered by the sliding
-    // player sheet (expanded player, or the mini player over
-    // the bottom rows). A partially visible EQ still counts
-    // as visible and keeps animating, including mid-scroll.
-    private fun filesEqIsActuallyVisible(holder: ViewHolder): Boolean {
-        val eq = holder.playingEq ?: return false
-        if (!eq.isAttachedToWindow || !holder.itemView.isShown) {
-            return false
-        }
-        if (eq.width <= 0 || eq.height <= 0) return false
-        if (!holder.itemView.getGlobalVisibleRect(filesItemVisibleRect) ||
-            filesItemVisibleRect.isEmpty
-        ) {
-            return false
-        }
-        // The EQ's own visibility flag is the gate output, so
-        // measure its rect from its screen location instead of
-        // getGlobalVisibleRect, which would always fail while
-        // the gate has it INVISIBLE and it could never restart.
-        eq.getLocationOnScreen(filesEqLocation)
-        filesEqVisibleRect.set(
-            filesEqLocation[0],
-            filesEqLocation[1],
-            filesEqLocation[0] + eq.width,
-            filesEqLocation[1] + eq.height
-        )
-        if (!filesEqVisibleRect.intersect(filesItemVisibleRect) ||
-            filesEqVisibleRect.isEmpty
-        ) {
-            return false
-        }
-        val sheet = (activity as? AbsSlidingMusicPanelActivity)
-            ?.slidingPanel ?: return true
-        if (!sheet.isShown ||
-            !sheet.getGlobalVisibleRect(filesSheetVisibleRect) ||
-            filesSheetVisibleRect.isEmpty
-        ) {
-            return true
-        }
-        return !filesSheetVisibleRect.contains(filesEqVisibleRect)
-    }
+    // Files list own coverage check: only the fully
+    // expanded player covers this list. Panel state is
+    // exact, unlike a sheet rect, so a settled visible
+    // row can never be misread as covered. The sheet
+    // layout listener refreshes the gate as the player
+    // expands/collapses; while dragging/settling the
+    // list is partly visible again, so the EQ resumes.
+    private fun filesEqPlayerExpanded(): Boolean =
+        (activity as? AbsSlidingMusicPanelActivity)
+            ?.panelState == BottomSheetBehavior.STATE_EXPANDED
 
-    // Files list own gate: visible + actually playing
-    // animates; visible + paused/buffering/transition shows
-    // static small bars; hidden, covered, checked or
-    // non-current stops immediately (INVISIBLE also cancels
-    // the settle animation, so a covered row does not keep
-    // redrawing while it shrinks). The reserved slot size
-    // never changes, so the title width does not shift.
+    // Files list own gate: current + unchecked + player
+    // not expanded always shows the EQ: animating while
+    // actually playing (settled or scrolling), static
+    // small bars while paused/buffering/transition.
+    // Checked, non-current, or covered by the expanded
+    // player stops immediately (INVISIBLE also cancels
+    // the settle animation, so a covered row does not
+    // keep redrawing while it shrinks). The reserved
+    // slot size never changes, so the title width does
+    // not shift.
     private fun applyFilesEqVisibility(
         holder: ViewHolder,
         song: Song,
@@ -733,9 +668,9 @@ class FileAdapter(
         val isCurrentSong = song.id != -1L && song.id == playingSongId
         val state = when {
             !isCurrentSong || isChecked -> 0
-            isPlayingNow && filesEqIsActuallyVisible(holder) -> 1
-            !isPlayingNow && filesEqIsActuallyVisible(holder) -> 2
-            else -> 0
+            filesEqPlayerExpanded() -> 0
+            isPlayingNow -> 1
+            else -> 2
         }
         if (!force && filesEqGateStates[holder] == state) return
         filesEqGateStates[holder] = state
@@ -1257,12 +1192,13 @@ class FileAdapter(
                 // until the new song really starts) settle to
                 // all-small bars instead of freezing mid-height;
                 // playback starting grows them back smoothly.
-                // Files list own code: animate only while
-                // audio is actually playing AND the row is
-                // on screen and uncovered. Paused, buffering
-                // and the song-change transition settle to
-                // all-small bars; hidden/covered rows stop
-                // at once instead of redrawing unseen.
+                // Files list own code: a bound current row
+                // always shows its EQ, settled or scrolling.
+                // Animate only while audio is actually
+                // playing; paused, buffering and the
+                // song-change transition settle to
+                // all-small bars. Only the expanded player
+                // covering the list stops it unseen.
                 applyFilesEqVisibility(
                     holder, song, isChecked, force = true
                 )
