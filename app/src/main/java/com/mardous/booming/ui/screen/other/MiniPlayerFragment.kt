@@ -116,6 +116,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // App Theme look exactly as before.
     private var defaultControlTint: ColorStateList? = null
     private var defaultRingColor: Int? = null
+    private var defaultRingTrackColor: Int? = null
     private var controlsPending = false
     // Exact main-player control colors, keyed like the title
     // cache plus the now-playing style, because the
@@ -195,12 +196,16 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
 
     // Per-element Mini control colors mirroring the main
     // player: skip (previous/next) buttons, play/pause
-    // button and progress ring can each carry a different
-    // scheme color depending on style and mode.
+    // button, progress ring and its track can each carry a
+    // different scheme color depending on style and mode.
+    // The ring track is the scheme on-surface-variant, the
+    // same subtle color the main player uses behind its
+    // progress.
     private data class MiniControlColors(
         val skipColor: Int,
         val playPauseColor: Int,
-        val ringColor: Int
+        val ringColor: Int,
+        val ringTrackColor: Int
     )
 
     @SuppressLint("ClickableViewAccessibility")
@@ -213,6 +218,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         defaultTitleColor = binding.songTitle.currentTextColor
         defaultControlTint = binding.actionNext.iconTint
         defaultRingColor = binding.progressBar.indicatorColor.firstOrNull()
+        defaultRingTrackColor = binding.progressBar.trackColor
         controlsPending = false
         lastCoverSongId = Long.MIN_VALUE
         lastCoverDateModified = Long.MIN_VALUE
@@ -674,27 +680,34 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             NowPlayingScreen.M3 -> MiniControlColors(
                 skipColor = scheme.onSurfaceColor,
                 playPauseColor = emphasis,
-                ringColor = emphasis
+                ringColor = emphasis,
+                ringTrackColor = scheme.onSurfaceVariantColor
             )
             NowPlayingScreen.Peek -> MiniControlColors(
                 skipColor = scheme.onSurfaceColor,
                 playPauseColor = scheme.onSurfaceColor,
-                ringColor = emphasis
+                ringColor = emphasis,
+                ringTrackColor = scheme.onSurfaceVariantColor
             )
             NowPlayingScreen.Expressive -> MiniControlColors(
                 skipColor = scheme.primaryColor,
                 playPauseColor = scheme.primaryColor,
-                ringColor = scheme.primaryColor
+                ringColor = scheme.primaryColor,
+                ringTrackColor = scheme.onSurfaceVariantColor
             )
             NowPlayingScreen.Gradient,
             NowPlayingScreen.FullCover -> MiniControlColors(
                 skipColor = scheme.onSurfaceColor,
                 playPauseColor = scheme.onSurfaceColor,
-                ringColor = scheme.onSurfaceColor
+                ringColor = scheme.onSurfaceColor,
+                ringTrackColor = scheme.onSurfaceVariantColor
             )
         }
         return colors.takeIf {
-            listOf(it.skipColor, it.playPauseColor, it.ringColor)
+            listOf(
+                it.skipColor, it.playPauseColor,
+                it.ringColor, it.ringTrackColor
+            )
                 .all { color -> color != 0 && Color.alpha(color) != 0 }
         }
     }
@@ -733,6 +746,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         currentBinding.actionPlayPause.iconTint =
             ColorStateList.valueOf(colors.playPauseColor)
         currentBinding.progressBar.setIndicatorColor(colors.ringColor)
+        currentBinding.progressBar.trackColor = colors.ringTrackColor
     }
 
     private fun restoreDefaultControlColors() {
@@ -744,6 +758,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         }
         defaultRingColor?.let {
             currentBinding.progressBar.setIndicatorColor(it)
+        }
+        defaultRingTrackColor?.let {
+            currentBinding.progressBar.trackColor = it
         }
     }
 
