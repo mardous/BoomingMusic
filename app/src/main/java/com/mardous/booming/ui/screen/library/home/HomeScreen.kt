@@ -68,6 +68,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
 import com.mardous.booming.R
+import com.mardous.booming.core.MediaEventBus
 import com.mardous.booming.core.model.LibraryMargin
 import com.mardous.booming.core.model.PaletteColor
 import com.mardous.booming.core.model.player.PlayerColorScheme
@@ -101,6 +102,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.Duration.Companion.milliseconds
@@ -214,6 +216,20 @@ fun HomeScreen(
     // showing the pending default color repaints with the
     // real color right away.
     var highlightCacheVersion by remember { mutableStateOf(0) }
+    // Cover edits (tag editor) arrive as a history list on
+    // the bus; the collector below evicts only the affected
+    // entries from the retained cache. This is the scheme
+    // instance that was current when an edit hit the
+    // current song/album: it was generated from the old
+    // cover, so while it is still the published scheme
+    // (identity check) its color must not repaint the
+    // title or be re-stored into the evicted cache — the
+    // pending default / recomputed color shows instead
+    // until a fresh scheme instance arrives.
+    val mediaEventBus: MediaEventBus = koinInject()
+    var staleScheme by remember {
+        mutableStateOf<PlayerColorScheme?>(null)
+    }
     // In-flight precompute jobs by cache key, so stale
     // ones (old mode, superseded suggestions) can be
     // cancelled instead of queueing ahead of the colors
@@ -266,7 +282,11 @@ fun HomeScreen(
         mode = preferredMode,
         background = cardBackground,
         rawDateModified = currentSong.rawDateModified,
-        isNightMode = isNightMode
+        isNightMode = isNightMode,
+        // MediaStore ids can collide across volumes; the
+        // file path keeps another volume's same-id song
+        // from hitting this color.
+        identity = currentSong.data
     )
     // Keyed by album, not song: any track of the album keeps
     // the album name colored, and the precomputed color comes
@@ -280,21 +300,46 @@ fun HomeScreen(
         mode = preferredMode,
         background = albumBackground,
         rawDateModified = 0L,
-        isNightMode = isNightMode
+        isNightMode = isNightMode,
+        // Album identity is the volume the computing
+        // track lives on (same album id, other volume =
+        // different album).
+        identity = currentSong.volumeName.orEmpty()
     )
     val hasCurrentSong = currentSong.id != -1L
     // Latest current keys, for precompute jobs that finish
     // after the song/mode has already moved on.
     val latestSongCacheKey by rememberUpdatedState(songCacheKey)
     val latestAlbumCacheKey by rememberUpdatedState(albumCacheKey)
-    val resolvedSongColor = if (hasCurrentSong) {
+    // Latest values for the cover-edit collector below,
+    // which runs for the whole composition and must act
+    // on the song/mode/background current when an edit
+    // lands, not the ones captured at first composition.
+    val latestCurrentSong by rememberUpdatedState(currentSong)
+    val latestColorScheme by rememberUpdatedState(colorScheme)
+    val latestPreferredMode by rememberUpdatedState(preferredMode)
+    val latestCardBackground by rememberUpdatedState(cardBackground)
+    val latestIsLandscape by rememberUpdatedState(isLandscape)
+    val latestIsNightMode by rememberUpdatedState(isNightMode)
+    // Stale-scheme guard (see staleScheme above): only in
+    // theme modes — blue modes resolve to exact blue
+    // without reading the scheme, so they never pend.
+    val schemeIsStale = staleScheme != null &&
+        colorScheme === staleScheme &&
+        (preferredMode == PlayerColorScheme.Mode.MaterialYou ||
+            preferredMode ==
+            PlayerColorScheme.Mode.MaterialYouEnhanced ||
+            preferredMode == PlayerColorScheme.Mode.VibrantColor ||
+            preferredMode ==
+            PlayerColorScheme.Mode.VibrantColorEnhanced)
+    val resolvedSongColor = if (hasCurrentSong && !schemeIsStale) {
         resolveHomeHighlightColor(
             colorScheme, currentSong.id, preferredMode, cardBackground
         )
     } else {
         null
     }
-    val resolvedAlbumColor = if (hasCurrentSong) {
+    val resolvedAlbumColor = if (hasCurrentSong && !schemeIsStale) {
         resolveHomeHighlightColor(
             colorScheme, currentSong.id, preferredMode, albumBackground
         )
@@ -679,7 +724,8 @@ fun HomeScreen(
                                 mode = preferredMode,
                                 background = albumBackground,
                                 rawDateModified = 0L,
-                                isNightMode = isNightMode
+                                isNightMode = isNightMode,
+                                identity = firstSong.volumeName.orEmpty()
                             )
                         )
                     }
@@ -694,7 +740,8 @@ fun HomeScreen(
                                 mode = preferredMode,
                                 background = cardBackground,
                                 rawDateModified = song.rawDateModified,
-                                isNightMode = isNightMode
+                                isNightMode = isNightMode,
+                                identity = song.data
                             )
                         )
                     }
@@ -713,7 +760,8 @@ fun HomeScreen(
                                     mode = preferredMode,
                                     background = cardBackground,
                                     rawDateModified = song.rawDateModified,
-                                    isNightMode = isNightMode
+                                    isNightMode = isNightMode,
+                                    identity = song.data
                                 )
                             )
                         }
@@ -756,6 +804,191 @@ fun HomeScreen(
                 priority = cacheKey == songCacheKey ||
                     cacheKey == albumCacheKey
             )
+        }
+    }
+
+    // Cover-edit eviction, Home's own copy: the tag editor
+    // posts each in-place cover edit to the bus history.
+    // Only entries for the edited songs/albums are evicted
+    // from the retained cache (never a clear-all, which
+    // would blink every Home title back to pending), their
+    // in-flight precompute jobs are cancelled so a job
+    // started from the old cover cannot re-store its
+    // color, and only the affected current/suggestion
+    // colors are recomputed. lastSeen lives in the
+    // retained store, so an edit made while Home is away
+    // is handled on return and handled edits are not
+    // replayed on re-entry.
+    val latestSuggestions by rememberUpdatedState(suggestions)
+    LaunchedEffect(mediaEventBus) {
+        mediaEventBus.coverArtChange.collect { history ->
+            if (HomeHighlightColorStore
+                    .lastSeenCoverArtVersion < 0L
+            ) {
+                // Seed on first emission only (bus
+                // contract): a fresh store has an empty
+                // cache and loads current art anyway.
+                // Later collectors keep the retained
+                // version, so edits made while Home was
+                // away are still processed below.
+                HomeHighlightColorStore.lastSeenCoverArtVersion =
+                    history.lastOrNull()?.version ?: 0L
+                return@collect
+            }
+            val unseen = history.filter {
+                it.version >
+                    HomeHighlightColorStore.lastSeenCoverArtVersion
+            }
+            if (unseen.isEmpty()) {
+                return@collect
+            }
+            HomeHighlightColorStore.lastSeenCoverArtVersion =
+                unseen.maxOf { it.version }
+            val affectedSongIds = unseen
+                .flatMap { it.songIds }.toSet()
+            val affectedAlbumIds = unseen
+                .flatMap { it.albumIds }.toSet()
+            if (affectedSongIds.isEmpty() &&
+                affectedAlbumIds.isEmpty()
+            ) {
+                return@collect
+            }
+            fun isAffected(key: HomeHighlightCacheKey): Boolean {
+                return if (key.isAlbum) {
+                    key.id in affectedAlbumIds
+                } else {
+                    key.id in affectedSongIds
+                }
+            }
+            highlightColorCache.keys.filter { isAffected(it) }
+                .forEach { highlightColorCache.remove(it) }
+            cancelStaleHomePrecomputeJobs { isAffected(it) }
+            val song = latestCurrentSong
+            if (song.id != -1L &&
+                (song.id in affectedSongIds ||
+                    song.albumId in affectedAlbumIds)
+            ) {
+                staleScheme = latestColorScheme
+            }
+            // Eviction is a plain map write; bump so a
+            // title showing the evicted color repaints
+            // (pending default, never the stale color).
+            highlightCacheVersion++
+            val mode = latestPreferredMode
+            if (mode != PlayerColorScheme.Mode.MaterialYou &&
+                mode != PlayerColorScheme.Mode.MaterialYouEnhanced &&
+                mode != PlayerColorScheme.Mode.VibrantColor &&
+                mode != PlayerColorScheme.Mode.VibrantColorEnhanced
+            ) {
+                // Blue modes paint exact blue; nothing to
+                // recompute.
+                return@collect
+            }
+            // Recompute affected colors only: current
+            // song/album first (priority, they are on
+            // screen), then affected suggestion items.
+            if (song.id != -1L) {
+                // Either side affected also relaunches the
+                // other current color: the stale-scheme
+                // guard pends both titles, and a launch for
+                // a key that was not evicted is a no-op
+                // while its cached color remains.
+                val currentAffected = song.id in affectedSongIds ||
+                    song.albumId in affectedAlbumIds
+                if (currentAffected) {
+                    launchHomePrecompute(
+                        song, latestSongCacheKey, priority = true
+                    )
+                    if (song.albumId != -1L) {
+                        launchHomePrecompute(
+                            song, latestAlbumCacheKey,
+                            priority = true
+                        )
+                    }
+                }
+            }
+            val targets =
+                mutableListOf<Pair<Song, HomeHighlightCacheKey>>()
+            for (suggestion in latestSuggestions) {
+                when (suggestion.type) {
+                    ContentType.TopAlbums,
+                    ContentType.RecentAlbums -> {
+                        for (album in suggestion.items
+                            .filterIsInstance<Album>()) {
+                            if (album.id !in affectedAlbumIds) {
+                                continue
+                            }
+                            val firstSong = album.sortedSongs
+                                .firstOrNull() ?: continue
+                            targets.add(
+                                firstSong to HomeHighlightCacheKey(
+                                    id = album.id,
+                                    isAlbum = true,
+                                    mode = mode,
+                                    background = albumBackground,
+                                    rawDateModified = 0L,
+                                    isNightMode = latestIsNightMode,
+                                    identity = firstSong.volumeName
+                                        .orEmpty()
+                                )
+                            )
+                        }
+                    }
+
+                    ContentType.NotRecentlyPlayed -> {
+                        for (item in suggestion.items
+                            .filterIsInstance<Song>()) {
+                            if (item.id !in affectedSongIds) {
+                                continue
+                            }
+                            targets.add(
+                                item to HomeHighlightCacheKey(
+                                    id = item.id,
+                                    isAlbum = false,
+                                    mode = mode,
+                                    background = latestCardBackground,
+                                    rawDateModified =
+                                        item.rawDateModified,
+                                    isNightMode = latestIsNightMode,
+                                    identity = item.data
+                                )
+                            )
+                        }
+                    }
+
+                    ContentType.TopTracks,
+                    ContentType.Favorites -> {
+                        if (latestIsLandscape) {
+                            for (item in suggestion.items
+                                .filterIsInstance<Song>()) {
+                                if (item.id !in affectedSongIds) {
+                                    continue
+                                }
+                                targets.add(
+                                    item to HomeHighlightCacheKey(
+                                        id = item.id,
+                                        isAlbum = false,
+                                        mode = mode,
+                                        background =
+                                            latestCardBackground,
+                                        rawDateModified =
+                                            item.rawDateModified,
+                                        isNightMode =
+                                            latestIsNightMode,
+                                        identity = item.data
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {}
+                }
+            }
+            for ((targetSong, cacheKey) in
+                targets.distinctBy { it.second }) {
+                launchHomePrecompute(targetSong, cacheKey)
+            }
         }
     }
 
@@ -848,6 +1081,11 @@ fun HomeScreen(
                                 } else {
                                     Long.MIN_VALUE
                                 },
+                                currentSongData = if (hasCurrentSong) {
+                                    currentSong.data
+                                } else {
+                                    ""
+                                },
                                 // An unindexed song has albumId
                                 // -1; never let it match an
                                 // album row.
@@ -898,7 +1136,12 @@ private data class HomeHighlightCacheKey(
     val mode: PlayerColorScheme.Mode,
     val background: Int,
     val rawDateModified: Long,
-    val isNightMode: Boolean
+    val isNightMode: Boolean,
+    // Identity beyond the id, which can collide across
+    // volumes: song entries carry the song's data (file
+    // path), album entries the computing track's
+    // volumeName (or empty when unknown).
+    val identity: String
 )
 
 // Home's retained highlight-color cache, kept in this
@@ -916,6 +1159,15 @@ private data class HomeHighlightCacheKey(
 // completions in the composition scope).
 private object HomeHighlightColorStore {
     val cache = mutableMapOf<HomeHighlightCacheKey, Int>()
+    // Last cover-edit version already evicted from the
+    // retained cache above. Retained with the cache: an
+    // edit made while Home is away is still unseen on
+    // return (its version is newer), while edits already
+    // handled do not evict/recompute again on re-entry.
+    // -1 = never seeded: the first collector seeds it
+    // from the newest history entry (the cache is still
+    // empty then, nothing to evict).
+    var lastSeenCoverArtVersion: Long = -1L
 }
 
 // Home own LRU cache access: a color that is actually used

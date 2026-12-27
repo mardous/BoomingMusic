@@ -95,6 +95,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
 import com.mardous.booming.R
+import com.mardous.booming.core.MediaEventBus
 import com.mardous.booming.core.model.PaletteColor
 import com.mardous.booming.core.palette.PaletteProcessor
 import com.mardous.booming.extensions.isNightMode
@@ -135,6 +136,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.launch
 import my.nanihadesuka.compose.LazyColumnScrollbar
 import my.nanihadesuka.compose.ScrollbarSettings
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinActivityViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -196,6 +198,26 @@ fun QueueScreen(
     // the pending default color repaints with the real color
     // right away.
     var highlightCacheVersion by remember { mutableStateOf(0) }
+    // Cover edits (tag editor) arrive as a history list on
+    // the bus; the collector below evicts only the affected
+    // entries. Queue's cache is composition-scoped, so the
+    // last handled edit version is remembered here too:
+    // edits already handled do not evict/recompute again
+    // on every history emission. staleScheme is the scheme
+    // instance current when an edit hit the current song:
+    // generated from the old cover, so while it is still
+    // the published scheme (identity check) its color must
+    // not repaint the row or be re-stored into the evicted
+    // cache — pending default / recomputed color instead,
+    // until a fresh scheme instance arrives.
+    val mediaEventBus: MediaEventBus = koinInject()
+    // -1 = unseeded: seeded from the newest history entry
+    // on first emission (fresh composition, empty cache,
+    // loads current art anyway).
+    var lastSeenCoverArtVersion by remember { mutableStateOf(-1L) }
+    var staleScheme by remember {
+        mutableStateOf<PlayerColorScheme?>(null)
+    }
     // In-flight precompute jobs by cache key, so stale
     // ones (old mode, rows scrolled away from) can be
     // cancelled instead of queueing ahead of the colors
@@ -238,11 +260,45 @@ fun QueueScreen(
     val preferredMode = Preferences.getNowPlayingColorSchemeMode(
         Preferences.nowPlayingScreen
     )
+    // Cache key: (songId, mode, background,
+    // rawDateModified, night, data). Data last: MediaStore
+    // ids can collide across volumes, so the file path
+    // keeps another volume's same-id song from hitting
+    // this color; key[0] stays the song id for cover-edit
+    // eviction below.
     val highlightCacheKey = listOf<Any>(
         currentSong.id, preferredMode, indicatorBackground,
-        currentSong.rawDateModified, context.isNightMode
+        currentSong.rawDateModified, context.isNightMode,
+        currentSong.data
     )
-    val resolvedHighlightColor = if (indicatorActive) {
+    // Latest values for precompute completions and the
+    // cover-edit collector, which must act on the
+    // song/key/mode current when they run, not the ones
+    // captured at first composition.
+    val latestHighlightCacheKey by rememberUpdatedState(
+        highlightCacheKey
+    )
+    val latestCurrentSong by rememberUpdatedState(currentSong)
+    val latestColorScheme by rememberUpdatedState(colorScheme)
+    val latestPreferredMode by rememberUpdatedState(preferredMode)
+    val latestIndicatorBackground by rememberUpdatedState(
+        indicatorBackground
+    )
+    val latestIndicatorActive by rememberUpdatedState(indicatorActive)
+    // Stale-scheme guard (see staleScheme above): only in
+    // theme modes — blue modes resolve to exact blue
+    // without reading the scheme, so they never pend.
+    val schemeIsStale = staleScheme != null &&
+        colorScheme === staleScheme &&
+        (preferredMode == PlayerColorScheme.Mode.MaterialYou ||
+            preferredMode ==
+            PlayerColorScheme.Mode.MaterialYouEnhanced ||
+            preferredMode == PlayerColorScheme.Mode.VibrantColor ||
+            preferredMode ==
+            PlayerColorScheme.Mode.VibrantColorEnhanced)
+    val resolvedHighlightColor = if (indicatorActive &&
+        !schemeIsStale
+    ) {
         resolveQueueHighlightColor(
             colorScheme, currentSong.id, preferredMode, indicatorBackground
         )
@@ -498,7 +554,17 @@ fun QueueScreen(
                         highlightColorCache, cacheKey, color,
                         latestCurrentSongId
                     )
-                    highlightCacheVersion++
+                    // Only the landed color currently on
+                    // screen needs a repaint; bumping for
+                    // every visible-row/neighbour color
+                    // recomposed the whole queue dozens of
+                    // times during the first batch. Other
+                    // rows read the cache when they become
+                    // current (the song flow recomposes
+                    // then).
+                    if (cacheKey == latestHighlightCacheKey) {
+                        highlightCacheVersion++
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -565,6 +631,70 @@ fun QueueScreen(
         }
         job.start()
     }
+    // Cover-edit eviction, Queue's own copy: the tag
+    // editor posts each in-place cover edit to the bus
+    // history. Only entries for the edited songs are
+    // evicted (key[0] is the song id; never a clear-all,
+    // which would blink the current row back to pending),
+    // their in-flight precompute jobs are cancelled so a
+    // job started from the old cover cannot re-store its
+    // color, and the current song's color is recomputed
+    // right away if it was affected. Other affected rows
+    // recompute on the next batch below (scroll/song
+    // change), like any cache miss.
+    LaunchedEffect(mediaEventBus) {
+        mediaEventBus.coverArtChange.collect { history ->
+            if (lastSeenCoverArtVersion < 0L) {
+                lastSeenCoverArtVersion =
+                    history.lastOrNull()?.version ?: 0L
+                return@collect
+            }
+            val unseen = history.filter {
+                it.version > lastSeenCoverArtVersion
+            }
+            if (unseen.isEmpty()) {
+                return@collect
+            }
+            lastSeenCoverArtVersion = unseen.maxOf { it.version }
+            val affectedSongIds = unseen
+                .flatMap { it.songIds }.toSet()
+            if (affectedSongIds.isEmpty()) {
+                return@collect
+            }
+            fun isAffected(key: List<Any>): Boolean {
+                return (key.firstOrNull() as? Long) in
+                    affectedSongIds
+            }
+            highlightColorCache.keys.filter { isAffected(it) }
+                .forEach { highlightColorCache.remove(it) }
+            cancelStaleQueuePrecomputeJobs { isAffected(it) }
+            val song = latestCurrentSong
+            val currentAffected = song.id != -1L &&
+                song.id in affectedSongIds
+            if (currentAffected) {
+                staleScheme = latestColorScheme
+            }
+            // Eviction is a plain map write; bump so a row
+            // showing the evicted color repaints (pending
+            // default, never the stale color).
+            highlightCacheVersion++
+            val mode = latestPreferredMode
+            if (currentAffected && latestIndicatorActive &&
+                (mode == PlayerColorScheme.Mode.MaterialYou ||
+                    mode ==
+                    PlayerColorScheme.Mode.MaterialYouEnhanced ||
+                    mode == PlayerColorScheme.Mode.VibrantColor ||
+                    mode ==
+                    PlayerColorScheme.Mode.VibrantColorEnhanced)
+            ) {
+                launchQueuePrecompute(
+                    song, latestHighlightCacheKey,
+                    mode, latestIndicatorBackground,
+                    priority = true
+                )
+            }
+        }
+    }
     // Keyed on the current song (via its cache key, which
     // also carries mode/background/night) and on whether
     // the indicator is active, not just on scroll/queue:
@@ -599,7 +729,8 @@ fun QueueScreen(
         // right away, before the settle delay below, so the
         // new mode's current color is not stuck behind the
         // stale queue. Cache keys are
-        // (songId, mode, background, rawDateModified, night).
+        // (songId, mode, background, rawDateModified, night,
+        // data).
         cancelStaleQueuePrecomputeJobs { key ->
             key.getOrNull(1) != preferredMode ||
                 key.getOrNull(2) != indicatorBackground ||
@@ -627,10 +758,13 @@ fun QueueScreen(
         // Priority order: current song, then visible rows
         // in order, then neighbours.
         val orderedSongs = mutableListOf<Song>()
-        val seenIds = mutableSetOf<Long>()
+        // Identity is id + data: same-id songs from
+        // different volumes are distinct colors, while
+        // duplicate copies of one file still dedupe.
+        val seenIdentities = mutableSetOf<Pair<Long, String>>()
         fun addSong(song: Song?) {
             if (song != null && song.id != -1L &&
-                seenIds.add(song.id)
+                seenIdentities.add(song.id to song.data)
             ) {
                 orderedSongs.add(song)
             }
@@ -647,7 +781,8 @@ fun QueueScreen(
         val desiredTargets = orderedSongs.map { song ->
             song to listOf<Any>(
                 song.id, preferredMode, indicatorBackground,
-                song.rawDateModified, context.isNightMode
+                song.rawDateModified, context.isNightMode,
+                song.data
             )
         }
         // Cancel jobs this batch supersedes (scrolled away,

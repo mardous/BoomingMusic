@@ -40,17 +40,23 @@ class MediaEventBus {
     val eventFlow = _eventFlow.asSharedFlow()
 
     /**
-     * Latest in-place cover edit, as state rather than a
-     * transient event: the tag editor is a separate activity,
-     * so the player/mini collectors are stopped while it saves
-     * and a replay-0 event would be lost before they return.
-     * Each collector remembers the last [CoverArtChange.version]
-     * it handled and reloads when it sees a newer one, whenever
-     * it next starts. [CoverArtChange.songIds] /
-     * [CoverArtChange.albumId] identify the edited art so
-     * unrelated edits do not blink the player.
+     * Bounded history of in-place cover edits, as state rather
+     * than a transient event: the tag editor is a separate
+     * activity, so collectors are stopped while it saves and a
+     * replay-0 event would be lost before they return. Keeping
+     * the last [MAX_COVER_ART_HISTORY] edits (not just the
+     * latest) lets a collector that was stopped across several
+     * saves union every entry newer than the last
+     * [CoverArtChange.version] it handled, instead of only
+     * seeing the most recent edit and leaving earlier edited
+     * covers stale. [CoverArtChange.songIds] /
+     * [CoverArtChange.albumIds] identify the affected art so
+     * unrelated edits do not blink the player. Collectors seed
+     * their last-seen version from the newest entry on first
+     * emission (a fresh collector loads current art anyway).
      */
-    private val _coverArtChange = MutableStateFlow(CoverArtChange())
+    private val _coverArtChange =
+        MutableStateFlow<List<CoverArtChange>>(emptyList())
     val coverArtChange = _coverArtChange.asStateFlow()
 
     /**
@@ -62,13 +68,14 @@ class MediaEventBus {
         _eventFlow.tryEmit(event)
     }
 
-    fun postCoverArtChanged(songIds: Set<Long>, albumId: Long) {
-        _coverArtChange.update {
-            CoverArtChange(
-                version = it.version + 1,
+    fun postCoverArtChanged(songIds: Set<Long>, albumIds: Set<Long>) {
+        _coverArtChange.update { history ->
+            val change = CoverArtChange(
+                version = (history.lastOrNull()?.version ?: 0L) + 1L,
                 songIds = songIds,
-                albumId = albumId
+                albumIds = albumIds
             )
+            (history + change).takeLast(MAX_COVER_ART_HISTORY)
         }
         postEvent(MediaEvent.CoverArtChanged)
     }
@@ -76,6 +83,10 @@ class MediaEventBus {
     data class CoverArtChange(
         val version: Long = 0L,
         val songIds: Set<Long> = emptySet(),
-        val albumId: Long = -1L
+        val albumIds: Set<Long> = emptySet()
     )
+
+    companion object {
+        const val MAX_COVER_ART_HISTORY = 32
+    }
 }

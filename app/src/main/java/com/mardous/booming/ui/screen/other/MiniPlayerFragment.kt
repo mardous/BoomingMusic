@@ -106,10 +106,12 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     private var lastCoverDateModified: Long = Long.MIN_VALUE
     private var lastCoverAlbumId: Long = Long.MIN_VALUE
     // Last cover-edit version this fragment handled; -1 until
-    // the first emission, which is only a baseline (a freshly
-    // created fragment loads current art anyway). The version
-    // is state, so an edit saved while the tag editor activity
-    // had this fragment stopped is still seen on return.
+    // the first emission, which only seeds the baseline from
+    // the newest history entry (a freshly created fragment
+    // loads current art anyway). The history is state, so
+    // edits saved while the tag editor activity had this
+    // fragment stopped are unioned on return, not just the
+    // latest one.
     private var lastSeenCoverArtVersion = -1L
     // Real title colors by song+mode+background, so replaying a
     // song (or skipping to a precomputed neighbour) paints its
@@ -224,23 +226,33 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             // song keeps its old dateModified, so the cover
             // reload check above and the title-color cache
             // (keyed by that date) would both keep the old
-            // art/color. The tag editor clears the image
-            // caches before posting this event; drop this
-            // fragment's own caches, reload the cover, and
-            // recompute the title color from the new art
-            // (pending default until it is ready, never the
-            // old song color). This fragment's own copy,
-            // like the rest of its title-color code.
-            mediaEventBus.coverArtChange.collect { change ->
+            // art/color. The tag editor evicts the image
+            // caches before posting; drop only the affected
+            // entries from this fragment's own caches, reload
+            // the cover, and recompute the title color from
+            // the new art (pending default until it is ready,
+            // never the old song color). This fragment's own
+            // copy, like the rest of its title-color code.
+            mediaEventBus.coverArtChange.collect { history ->
                 if (lastSeenCoverArtVersion == -1L) {
-                    lastSeenCoverArtVersion = change.version
+                    lastSeenCoverArtVersion =
+                        history.lastOrNull()?.version ?: 0L
                     return@collect
                 }
-                if (change.version == lastSeenCoverArtVersion) {
+                // Union every edit missed while stopped; the
+                // bounded history keeps more than the latest.
+                val missed = history.filter {
+                    it.version > lastSeenCoverArtVersion
+                }
+                if (missed.isEmpty()) {
                     return@collect
                 }
-                lastSeenCoverArtVersion = change.version
+                // View gone: leave lastSeen behind so the
+                // restarted collector replays this union.
                 val currentBinding = _binding ?: return@collect
+                lastSeenCoverArtVersion = missed.maxOf { it.version }
+                val songIds = missed.flatMap { it.songIds }.toSet()
+                val albumIds = missed.flatMap { it.albumIds }.toSet()
                 // Editing some other song/album must not
                 // blink this title, but an edited neighbour
                 // still has to drop its cached color (keyed
@@ -248,34 +260,31 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                 // the old cover's color when skipped to) and
                 // preload again from the new art. Album mates
                 // in the queue share the rewritten album art,
-                // so they are evicted too. This paints
-                // nothing: precompute only repaints a song
-                // that has become current.
+                // so they are evicted too. Eviction is narrow
+                // either way: unrelated cached colors and
+                // precompute jobs survive a cover edit.
+                val editedIds = songIds.toMutableSet()
+                for (queued in playerViewModel.queue) {
+                    if (queued.albumId in albumIds) {
+                        editedIds.add(queued.id)
+                    }
+                }
+                titleColorCache.keys.removeAll {
+                    it.songId in editedIds
+                }
+                cancelStalePrecomputeJobs {
+                    it.songId in editedIds
+                }
                 val editedCurrent =
-                    playerViewModel.currentSong.id in change.songIds ||
-                        (change.albumId != -1L &&
-                            playerViewModel.currentSong.albumId ==
-                            change.albumId)
+                    playerViewModel.currentSong.id in songIds ||
+                        (playerViewModel.currentSong.albumId != -1L &&
+                            playerViewModel.currentSong.albumId in albumIds)
                 if (!editedCurrent) {
-                    val editedIds = change.songIds.toMutableSet()
-                    if (change.albumId != -1L) {
-                        for (queued in playerViewModel.queue) {
-                            if (queued.albumId == change.albumId) {
-                                editedIds.add(queued.id)
-                            }
-                        }
-                    }
-                    titleColorCache.keys.removeAll {
-                        it.songId in editedIds
-                    }
-                    cancelStalePrecomputeJobs {
-                        it.songId in editedIds
-                    }
+                    // Paints nothing: precompute only repaints
+                    // a song that has become current.
                     precomputeCurrentAndNeighbours()
                     return@collect
                 }
-                titleColorCache.clear()
-                cancelStalePrecomputeJobs { true }
                 lastCoverSongId = Long.MIN_VALUE
                 lastCoverDateModified = Long.MIN_VALUE
                 lastCoverAlbumId = Long.MIN_VALUE

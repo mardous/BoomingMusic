@@ -143,10 +143,11 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
     private var pendingLyricsVisible: Boolean? = null
     private var pendingLyricsPermanent: Boolean = false
     // Last cover-edit version this pager handled; -1 until the
-    // first emission, which is only a baseline (a freshly
-    // created pager loads current art anyway). The version is
-    // state, so an edit saved while the tag editor activity
-    // had this fragment stopped is still seen on return.
+    // first emission, which only seeds the baseline from the
+    // newest history entry (a freshly created pager loads
+    // current art anyway). The history is state, so edits
+    // saved while the tag editor activity had this fragment
+    // stopped are unioned on return, not just the latest one.
     private var lastSeenCoverArtVersion = -1L
 
     private fun ViewPager.setCurrentItemProgrammatically(item: Int, smoothScroll: Boolean) {
@@ -383,26 +384,36 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
             // objects with the old dateModified, so no queue
             // emission ever refreshes these pages and the old
             // cover stayed up after saving. The tag editor
-            // clears the image caches before posting this
-            // event; force the instantiated pages to reload
-            // and re-request the current palette so the color
-            // scheme follows the new art too.
-            mediaEventBus.coverArtChange.collect { change ->
+            // evicts the image caches before posting; force
+            // the instantiated pages to reload and, when the
+            // current song is affected, re-request its palette
+            // so the color scheme follows the new art too.
+            mediaEventBus.coverArtChange.collect { history ->
                 if (lastSeenCoverArtVersion == -1L) {
-                    lastSeenCoverArtVersion = change.version
+                    lastSeenCoverArtVersion =
+                        history.lastOrNull()?.version ?: 0L
                     return@collect
                 }
-                if (change.version == lastSeenCoverArtVersion) {
+                // Union every edit missed while stopped; the
+                // bounded history keeps more than the latest.
+                val missed = history.filter {
+                    it.version > lastSeenCoverArtVersion
+                }
+                if (missed.isEmpty()) {
                     return@collect
                 }
-                lastSeenCoverArtVersion = change.version
+                // View/adapter gone: leave lastSeen behind so
+                // the restarted collector replays this union.
                 val pager = _binding?.viewPager ?: return@collect
                 val adapter = pager.adapter as? AlbumCoverPagerAdapter
                     ?: return@collect
+                lastSeenCoverArtVersion = missed.maxOf { it.version }
+                val songIds = missed.flatMap { it.songIds }.toSet()
+                val albumIds = missed.flatMap { it.albumIds }.toSet()
                 // Editing some other song/album must not blink
-                // this pager (the cache clear already covers
+                // this pager (the cache eviction already covers
                 // its next bind).
-                if (!adapter.hasAnySong(change.songIds, change.albumId)) {
+                if (!adapter.hasAnySong(songIds, albumIds)) {
                     return@collect
                 }
                 adapter.refreshAllCovers()
@@ -411,7 +422,18 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                 } else {
                     pager.currentItem
                 }
-                requestColor(position)
+                // Only re-request the palette when the current
+                // song's art changed; an edited neighbour page
+                // reloading must not re-run scheme generation
+                // (and its reveal) for the unchanged current.
+                val currentSong = playerViewModel.queue.getOrNull(position)
+                if (currentSong != null &&
+                    (currentSong.id in songIds ||
+                        (currentSong.albumId != -1L &&
+                            currentSong.albumId in albumIds))
+                ) {
+                    requestColor(position)
+                }
             }
         }
     }
@@ -720,9 +742,9 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
      * [updateData]'s metadata check would skip the reload.
      * Non-instantiated pages load fresh when created.
      */
-    fun hasAnySong(songIds: Set<Long>, albumId: Long): Boolean =
+    fun hasAnySong(songIds: Set<Long>, albumIds: Set<Long>): Boolean =
         dataSet.any {
-            it.id in songIds || (albumId != -1L && it.albumId == albumId)
+            it.id in songIds || it.albumId in albumIds
         }
 
     fun refreshAllCovers() {

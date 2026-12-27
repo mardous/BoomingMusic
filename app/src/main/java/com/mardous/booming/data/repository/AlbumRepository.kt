@@ -28,6 +28,11 @@ import com.mardous.booming.util.Preferences
 
 interface AlbumRepository {
     fun album(albumId: Long): Album
+    // Album songs without the library filters (minimum duration,
+    // whitelist/blacklist): for callers that already hold the
+    // album (e.g. the tag editor's pre-edit cover snapshot),
+    // filtered-out album-mates must not come back missing.
+    fun albumSongsIgnoringLibraryFilters(albumId: Long): List<Song>
     fun albums(): List<Album>
     fun albums(query: String): List<Album>
     fun similarAlbums(album: Album): List<Album>
@@ -36,15 +41,26 @@ interface AlbumRepository {
 class RealAlbumRepository(private val songRepository: RealSongRepository) : AlbumRepository {
 
     override fun album(albumId: Long): Album {
+        return getAlbumFromSongs(albumId, albumSongs(albumId, false))
+    }
+
+    override fun albumSongsIgnoringLibraryFilters(albumId: Long): List<Song> {
+        return albumSongs(albumId, ignoreLibrarySettings = true)
+    }
+
+    private fun albumSongs(
+        albumId: Long,
+        ignoreLibrarySettings: Boolean
+    ): List<Song> {
         val cursor = songRepository.makeSongCursor(
-            AudioColumns.ALBUM_ID + "=?",
-            arrayOf(albumId.toString()),
-            DEFAULT_SORT_ORDER
+            selection = AudioColumns.ALBUM_ID + "=?",
+            selectionValues = arrayOf(albumId.toString()),
+            sortOrder = DEFAULT_SORT_ORDER,
+            ignoreLibrarySettings = ignoreLibrarySettings
         )
-        val songs = with(SongSortMode.AlbumSongs) {
+        return with(SongSortMode.AlbumSongs) {
             songRepository.songs(cursor).sorted()
         }
-        return getAlbumFromSongs(albumId, songs)
     }
 
     override fun albums(query: String): List<Album> {

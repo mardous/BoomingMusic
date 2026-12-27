@@ -103,6 +103,8 @@ interface Repository {
     fun albumArtistByName(name: String): Artist
     suspend fun similarAlbumArtists(artist: Artist): List<Artist>
     suspend fun songById(songId: Long): Song
+    suspend fun songIgnoringLibraryFilters(songId: Long): Song
+    suspend fun albumSongsIgnoringLibraryFilters(albumId: Long): List<Song>
     suspend fun songsByGenre(genreId: Long): List<Song>
     fun songByGenre(genreId: Long): Song
     suspend fun genreBySong(song: Song): Genre
@@ -314,6 +316,12 @@ class RealRepository(
         artistRepository.similarAlbumArtists(artist)
 
     override suspend fun songById(songId: Long): Song = songRepository.song(songId)
+
+    override suspend fun songIgnoringLibraryFilters(songId: Long): Song =
+        songRepository.songIgnoringLibraryFilters(songId)
+
+    override suspend fun albumSongsIgnoringLibraryFilters(albumId: Long): List<Song> =
+        albumRepository.albumSongsIgnoringLibraryFilters(albumId)
 
     override suspend fun songsByGenre(genreId: Long): List<Song> = genreRepository.songs(genreId)
 

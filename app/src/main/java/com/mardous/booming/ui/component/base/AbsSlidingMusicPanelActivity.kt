@@ -636,6 +636,11 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
             // sheet back up after the queue emptied.
             bottomSheetBehavior.cancelPeekHeightAnimation()
             bottomSheetBehavior.peekHeight = (-bottomInsets).coerceAtLeast(0)
+            // Capture before assigning: after the assignment the
+            // state reads back COLLAPSED (or SETTLING) regardless
+            // of where the sheet started, so it cannot tell
+            // whether a state callback will fire.
+            val wasCollapsed = panelState == STATE_COLLAPSED
             panelState = STATE_COLLAPSED
             // Already collapsed means no state callback fires, so
             // take the mini player out of the touch/accessibility
@@ -643,7 +648,7 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
             // (About/Queue destinations). While still settling from
             // expanded (Queue opened from the player), onSlide and
             // onPanelCollapsed own the fades instead.
-            if (panelState == STATE_COLLAPSED) {
+            if (wasCollapsed) {
                 setMiniPlayerAlphaProgress(0f)
             }
             libraryViewModel.setLibraryMargins(
@@ -1009,9 +1014,18 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
         // that first frame as hidden set the mini player GONE for
         // good — the sheet rose empty and nothing showed it again
         // until an unrelated queue emission (Settings after About).
+        // SETTLING/DRAGGING count too: hideBottomSheet assigns
+        // STATE_COLLAPSED from expanded, which settles (or is
+        // dragged) toward a zero peek height, and the mini
+        // player must leave the trees for that whole travel,
+        // not only once it lands collapsed. The peekHeight /
+        // destination / queue conditions still guard the
+        // peek-animating-up return described above.
         val sheetHidden = ::bottomSheetBehavior.isInitialized &&
             (bottomSheetBehavior.state == STATE_HIDDEN ||
-                (bottomSheetBehavior.state == STATE_COLLAPSED &&
+                ((bottomSheetBehavior.state == STATE_COLLAPSED ||
+                    bottomSheetBehavior.state == STATE_SETTLING ||
+                    bottomSheetBehavior.state == STATE_DRAGGING) &&
                     bottomSheetBehavior.peekHeight == 0 &&
                     (isHiddenByDestination || playerViewModel.queue.isEmpty())))
         // The mini player has fully faded by a slide offset of 0.2;

@@ -273,7 +273,11 @@ class PlayerViewModel(
     // reveal, whether this same-song scheme follows a manual
     // seek to the start. Previous/next taps clear both tokens
     // before issuing, so they still reveal immediately after a
-    // scrub. Keyed to the nonce at seek time: only the scheme
+    // scrub, and onMediaItemTransition keeps this token only
+    // for a SEEK transition: AUTO, REPEAT and PLAYLIST_CHANGED
+    // are genuine transitions and clear it before counting /
+    // bumping, so they can never be suppressed by a stale
+    // token. Keyed to the nonce at seek time: only the scheme
     // carrying that seek's own bump (or an index-only re-tag with
     // the same nonce) is suppressed, never a later repeat.
     private var manualSeekRevealSuppressUntilMs: Long = 0L
@@ -430,24 +434,30 @@ class PlayerViewModel(
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        // A transition supersedes the discontinuity marker, but
-        // deliberately not the reveal-decision token: a manual
-        // seek can surface as a SEEK transition (same song, shifted
-        // index) and clearing the token here was one way the
-        // scrub-to-start reveal survived. Previous/next taps clear
-        // both tokens before issuing, and the token is song- and
-        // nonce-keyed with a short expiry, so a genuine later
-        // transition is not suppressed.
+        // A transition supersedes the discontinuity marker. The
+        // reveal-decision token is kept only for a SEEK
+        // transition: a manual seek can surface as one (same
+        // song, shifted index) and clearing the token there was
+        // one way the scrub-to-start reveal survived. AUTO,
+        // REPEAT and PLAYLIST_CHANGED are genuine transitions,
+        // not manual positioning, so they clear the token below
+        // before counting / bumping and always reveal.
         manualSeekRestartSuppressUntilMs = 0L
         manualSeekRestartMediaItemIndex = -1
         when (reason) {
-            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> {
+                clearManualSeekRevealSuppression()
+                genuineTransitionCount++
+                playlistChangeIndex = -1
+            }
+
             Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> {
                 genuineTransitionCount++
                 playlistChangeIndex = -1
             }
 
             Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> {
+                clearManualSeekRevealSuppression()
                 genuineTransitionCount++
                 // A repeat does not move the current song, so a
                 // playlist shift recorded just before it must stay
@@ -475,6 +485,7 @@ class PlayerViewModel(
                 // holds the old queue's colors, and the scheme
                 // generated for the new queue carries the bump, so
                 // it reveals exactly once.
+                clearManualSeekRevealSuppression()
                 genuineTransitionCount++
                 playlistChangeIndex = -1
                 bumpRevealNonce(publishOnCurrentScheme = false)
@@ -675,6 +686,10 @@ class PlayerViewModel(
     private fun clearManualSeekRestartSuppression() {
         manualSeekRestartSuppressUntilMs = 0L
         manualSeekRestartMediaItemIndex = -1
+        clearManualSeekRevealSuppression()
+    }
+
+    private fun clearManualSeekRevealSuppression() {
         manualSeekRevealSuppressUntilMs = 0L
         manualSeekRevealSongId = -1L
         manualSeekRevealNonceAtSeek = -1L
@@ -696,9 +711,7 @@ class PlayerViewModel(
             songId == manualSeekRevealSongId &&
             schemeRevealNonce <= manualSeekRevealNonceAtSeek + 1L
         if (armed) {
-            manualSeekRevealSuppressUntilMs = 0L
-            manualSeekRevealSongId = -1L
-            manualSeekRevealNonceAtSeek = -1L
+            clearManualSeekRevealSuppression()
         }
         return armed
     }

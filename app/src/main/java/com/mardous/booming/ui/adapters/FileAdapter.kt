@@ -80,7 +80,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import androidx.media3.common.Player
+import com.mardous.booming.core.MediaEventBus
 import org.koin.androidx.viewmodel.ext.android.getViewModel
+import org.koin.core.component.KoinComponent
+import org.koin.core.component.inject
 
 class FileAdapter(
     private val activity: FragmentActivity,
@@ -90,7 +94,7 @@ class FileAdapter(
     var songClickBehavior: SongClickBehavior,
     var playOptionAlwaysVisible: Boolean,
     private val callback: IFileCallback?,
-) : AbsMultiSelectAdapter<FileAdapter.ViewHolder, FileSystemItem>(activity, R.menu.menu_media_selection) {
+) : AbsMultiSelectAdapter<FileAdapter.ViewHolder, FileSystemItem>(activity, R.menu.menu_media_selection), KoinComponent {
 
     var files: List<FileSystemItem> = files
         private set
@@ -103,7 +107,32 @@ class FileAdapter(
     // adapter (same pattern as SongAdapter build #57, kept
     // separate on purpose: the shared controller that replaced
     // the Songs logic broke the Songs list indicator).
-    private var playingSongId: Long = -1L
+    // Files own current-song identity: id + data (path).
+    // The same MediaStore id can appear for different
+    // files (and one file can be re-scanned under a
+    // reused id), so id alone would light up the wrong
+    // row; matching needs the id and, when both sides
+    // carry one, the same data. Null = no current song
+    // (empty queue, or playback ended). Kept separate
+    // in this adapter, like the rest of its indicator code.
+    private var filesPlayingIdentity: FilesPlayingIdentity? = null
+    private val mediaEventBus: MediaEventBus by inject()
+    // Last cover-edit version this adapter handled;
+    // -1 = unseeded. The first history seen only sets
+    // the baseline (the cache is still empty then);
+    // later histories are diffed against it, so an
+    // edit saved while this list was detached is
+    // caught up synchronously on the next start.
+    private var filesLastSeenCoverArtVersion = -1L
+    // Scheme object that was current when the current
+    // song's cover was edited in place: its colors
+    // came from the old art, so while that exact
+    // object is still the last scheme it must not be
+    // re-stored or repainted (pending default in the
+    // theme modes until the new scheme/precompute
+    // arrives; blue modes are unaffected). A different
+    // scheme object clears the guard.
+    private var filesStaleColorScheme: PlayerColorScheme? = null
     private var isPlayingNow: Boolean = false
     // Null = pending: in Material You / Vibrant (and Enhanced)
     // modes, while the new song's scheme is still being
@@ -138,13 +167,14 @@ class FileAdapter(
     private fun storeFilesHighlightColor(
         cacheKey: HighlightCacheKey,
         color: Int,
-        protectedSongId: Long
+        protectedIdentity: FilesPlayingIdentity?
     ) {
         highlightColorCache.remove(cacheKey)
         highlightColorCache[cacheKey] = color
         while (highlightColorCache.size > HIGHLIGHT_CACHE_MAX) {
             val eldest = highlightColorCache.keys.firstOrNull {
-                it != cacheKey && it.songId != protectedSongId
+                it != cacheKey &&
+                    !filesIdentityMatchesKey(protectedIdentity, it)
             } ?: highlightColorCache.keys.firstOrNull {
                 it != cacheKey
             } ?: break
@@ -179,8 +209,52 @@ class FileAdapter(
     // compete with the player's own scheme generation.
     private val precomputeSemaphore = Semaphore(3)
 
+    private data class FilesPlayingIdentity(
+        val id: Long,
+        val data: String
+    )
+
+    private fun filesIdentityOf(song: Song): FilesPlayingIdentity? =
+        if (song.id == -1L) null else FilesPlayingIdentity(song.id, song.data)
+
+    // Id must match; data must match when both sides carry
+    // one (an empty data means that side does not know the
+    // path, so it cannot rule the row out).
+    private fun filesIdentityMatches(
+        identity: FilesPlayingIdentity?,
+        song: Song
+    ): Boolean =
+        identity != null && song.id != -1L &&
+            identity.id == song.id &&
+            (identity.data.isEmpty() || song.data.isEmpty() ||
+                identity.data == song.data)
+
+    private fun filesIdentityMatchesKey(
+        identity: FilesPlayingIdentity?,
+        key: HighlightCacheKey
+    ): Boolean =
+        identity != null && identity.id == key.songId &&
+            (identity.data.isEmpty() || key.data.isEmpty() ||
+                identity.data == key.data)
+
+    private fun filesIsThemeColorMode(
+        mode: PlayerColorScheme.Mode
+    ): Boolean =
+        mode == PlayerColorScheme.Mode.MaterialYou ||
+            mode == PlayerColorScheme.Mode.MaterialYouEnhanced ||
+            mode == PlayerColorScheme.Mode.VibrantColor ||
+            mode == PlayerColorScheme.Mode.VibrantColorEnhanced
+
+    private data class FilesPlayingEmission(
+        val song: Song,
+        val isPlaying: Boolean,
+        val scheme: PlayerColorScheme,
+        val playbackState: Int
+    )
+
     private data class HighlightCacheKey(
         val songId: Long,
+        val data: String,
         val mode: PlayerColorScheme.Mode,
         val background: Int,
         val rawDateModified: Long,
@@ -265,22 +339,35 @@ class FileAdapter(
         scheduleHighlightPrecompute()
         val song = lastPlayingSong ?: return
         val scheme = lastColorScheme ?: return
-        if (song.id != playingSongId) return
+        if (!filesIdentityMatches(filesPlayingIdentity, song)) return
         val background = highlightBackground()
         val cacheKey = HighlightCacheKey(
-            song.id, preferredMode, background,
+            song.id, song.data, preferredMode, background,
             song.rawDateModified, activity.isNightMode
         )
         // New mode not ready yet: cached/precomputed color for
         // that mode, or null (pending default) — never the
         // old mode's color. Other modes resolve to exact blue
         // directly, as their final color.
-        val newColor = resolveHighlightColor(
-            scheme, song.id, preferredMode, background
-        ) ?: filesHighlightColorFromCache(cacheKey)
+        // Stale-scheme guard (cover edited in place): the
+        // exact scheme object from before the edit must not
+        // repaint its old-art color in a theme mode; the
+        // pending default / newly precomputed color stands
+        // until a fresh scheme arrives. Blue is unchanged.
+        val resolvedColor = if (scheme === filesStaleColorScheme &&
+            filesIsThemeColorMode(preferredMode)
+        ) {
+            null
+        } else {
+            resolveHighlightColor(
+                scheme, song.id, preferredMode, background
+            )
+        }
+        val newColor = resolvedColor
+            ?: filesHighlightColorFromCache(cacheKey)
         if (newColor != highlightColor) {
             highlightColor = newColor
-            updatePlayingRows(song.id, song.id)
+            updatePlayingRows(filesPlayingIdentity, filesPlayingIdentity)
         }
         scheduleHighlightPrecompute()
     }
@@ -346,10 +433,14 @@ class FileAdapter(
             // gone while this RecyclerView is still alive.
             indicatorScope = lifecycleOwner?.lifecycleScope
                 ?: activity.lifecycleScope
+            // Cover may have been edited while this view was
+            // away: catch up synchronously, before any
+            // repaint below can use the old-art color.
+            handleFilesCoverArtChanges(mediaEventBus.coverArtChange.value)
             // Mode may have changed while detached (listener
             // was unregistered): re-resolve before repainting.
             refreshHighlightColorForModeChange()
-            updatePlayingRows(playingSongId, playingSongId)
+            updatePlayingRows(filesPlayingIdentity, filesPlayingIdentity)
             scheduleHighlightPrecompute()
             return
         }
@@ -361,6 +452,11 @@ class FileAdapter(
             ?: activity.lifecycleScope
         indicatorScope = scope
         val playerViewModel = activity.getViewModel<PlayerViewModel>()
+        // Synchronous cover-edit catch-up before seeding /
+        // collecting, so a restart never paints the old-art
+        // color for a frame. On the very first start this
+        // only seeds the version baseline (empty cache).
+        handleFilesCoverArtChanges(mediaEventBus.coverArtChange.value)
         if (seedCurrentState && playingIndicatorStarted) {
             // Restart after a window-detach stop: seed the
             // current state synchronously, before the
@@ -374,19 +470,35 @@ class FileAdapter(
             applyPlayingState(
                 playerViewModel.currentSong,
                 playerViewModel.isPlaying,
-                playerViewModel.colorScheme
+                playerViewModel.colorScheme,
+                playerViewModel.playbackState
             )
         }
         playingIndicatorStarted = true
         playingStateJob = scope.launch {
+            // Cover-edit history, collected inside the playing
+            // indicator job so it starts/stops with it. The
+            // version diff makes the synchronous catch-up
+            // above and this collector agree (no double
+            // eviction, no missed edit while detached).
+            launch {
+                mediaEventBus.coverArtChange.collect { history ->
+                    handleFilesCoverArtChanges(history)
+                }
+            }
             combine(
                 playerViewModel.currentSongFlow,
                 playerViewModel.isPlayingFlow,
-                playerViewModel.colorSchemeFlow
-            ) { song, isPlaying, scheme -> Triple(song, isPlaying, scheme) }
-                .collect { (song, isPlaying, scheme) ->
-                    applyPlayingState(song, isPlaying, scheme)
-                }
+                playerViewModel.colorSchemeFlow,
+                playerViewModel.playbackStateFlow
+            ) { song, isPlaying, scheme, playbackState ->
+                FilesPlayingEmission(song, isPlaying, scheme, playbackState)
+            }.collect { emission ->
+                applyPlayingState(
+                    emission.song, emission.isPlaying,
+                    emission.scheme, emission.playbackState
+                )
+            }
         }
         // Restarting after a window-detach stop rebinds no
         // rows, so nothing else would schedule neighbour
@@ -397,26 +509,66 @@ class FileAdapter(
     private fun applyPlayingState(
         song: Song,
         isPlaying: Boolean,
-        scheme: PlayerColorScheme
+        scheme: PlayerColorScheme,
+        playbackState: Int
     ) {
         lastPlayingSong = song
         lastColorScheme = scheme
+        if (scheme !== filesStaleColorScheme) {
+            // A different scheme object than the one from
+            // before the cover edit: the stale guard has
+            // done its job.
+            filesStaleColorScheme = null
+        }
+        // Ended and not actually playing: the song is no
+        // longer active, so clear the indicator instead of
+        // leaving it looking paused forever. isPlaying wins
+        // over a stale ENDED (audio rendering is the truth),
+        // and IDLE with a current song falls through as a
+        // paused indicator (IDLE is also the flow's initial
+        // value before the first controller sync).
+        if (playbackState == Player.STATE_ENDED && !isPlaying) {
+            if (filesPlayingIdentity == null && !isPlayingNow &&
+                highlightColor == null
+            ) {
+                return
+            }
+            val oldIdentity = filesPlayingIdentity
+            filesPlayingIdentity = null
+            isPlayingNow = false
+            highlightColor = null
+            updatePlayingRows(oldIdentity, null)
+            return
+        }
         val preferredMode = Preferences.getNowPlayingColorSchemeMode(
             Preferences.nowPlayingScreen
         )
         val background = highlightBackground()
         val cacheKey = HighlightCacheKey(
-            song.id, preferredMode, background,
+            song.id, song.data, preferredMode, background,
             song.rawDateModified, activity.isNightMode
         )
-        val resolvedColor = resolveHighlightColor(
-            scheme, song.id, preferredMode, background
-        )
+        // Stale-scheme guard (cover edited in place): the
+        // exact scheme object from before the edit carries
+        // old-art colors, so in a theme mode it resolves to
+        // pending (cached/precomputed new color or default)
+        // and is never re-stored. Blue modes are unchanged:
+        // blue does not come from the scheme.
+        val resolvedColor = if (scheme === filesStaleColorScheme &&
+            filesIsThemeColorMode(preferredMode)
+        ) {
+            null
+        } else {
+            resolveHighlightColor(
+                scheme, song.id, preferredMode, background
+            )
+        }
+        val identity = filesIdentityOf(song)
         if (resolvedColor != null &&
             scheme.mode == preferredMode && scheme.songId == song.id
         ) {
             storeFilesHighlightColor(
-                cacheKey, resolvedColor, song.id
+                cacheKey, resolvedColor, identity
             )
         }
         // Pending scheme: cached/precomputed real
@@ -428,16 +580,90 @@ class FileAdapter(
         // their final color.
         val newColor = resolvedColor
             ?: filesHighlightColorFromCache(cacheKey)
-        if (song.id == playingSongId && isPlaying == isPlayingNow &&
+        if (identity == filesPlayingIdentity && isPlaying == isPlayingNow &&
             newColor == highlightColor
         ) {
             return
         }
-        val oldId = playingSongId
-        playingSongId = song.id
+        val oldIdentity = filesPlayingIdentity
+        filesPlayingIdentity = identity
         isPlayingNow = isPlaying
         highlightColor = newColor
-        updatePlayingRows(oldId, playingSongId)
+        updatePlayingRows(oldIdentity, filesPlayingIdentity)
+    }
+
+    // In-place cover edit: the song keeps its id and
+    // dateModified, so cached highlight colors keyed by
+    // them would keep painting the old art's color. Evict
+    // only the affected songs' keys (the edited songs, plus
+    // album mates in this list / the current song when the
+    // edited art is their album art), cancel their
+    // precompute jobs, and recompute from the new art.
+    // Other songs' cached colors are untouched. This
+    // adapter's own copy, like the rest of its indicator
+    // code.
+    private fun handleFilesCoverArtChanges(
+        history: List<MediaEventBus.CoverArtChange>
+    ) {
+        val latestVersion = history.maxOfOrNull { it.version }
+        if (filesLastSeenCoverArtVersion == -1L) {
+            // Unseeded: baseline only. The cache is empty on
+            // first start, and current art is what any
+            // precompute from here on will read. An empty
+            // history seeds to 0 so the first real edit is
+            // not mistaken for the baseline.
+            filesLastSeenCoverArtVersion = latestVersion ?: 0L
+            return
+        }
+        val newChanges = history.filter {
+            it.version > filesLastSeenCoverArtVersion
+        }
+        if (newChanges.isEmpty()) return
+        filesLastSeenCoverArtVersion = newChanges.maxOf { it.version }
+        val affectedIds = mutableSetOf<Long>()
+        val editedAlbumIds = mutableSetOf<Long>()
+        for (change in newChanges) {
+            affectedIds.addAll(change.songIds)
+            editedAlbumIds.addAll(change.albumIds)
+        }
+        if (editedAlbumIds.isNotEmpty()) {
+            for (item in files.filterIsInstance<Song>()) {
+                if (item.albumId in editedAlbumIds) {
+                    affectedIds.add(item.id)
+                }
+            }
+            lastPlayingSong?.let { current ->
+                if (current.albumId in editedAlbumIds) {
+                    affectedIds.add(current.id)
+                }
+            }
+        }
+        if (affectedIds.isEmpty()) return
+        highlightColorCache.keys.removeAll {
+            it.songId in affectedIds
+        }
+        cancelStalePrecomputeJobs { it.songId in affectedIds }
+        val currentIdentity = filesPlayingIdentity
+        if (currentIdentity != null &&
+            currentIdentity.id in affectedIds
+        ) {
+            // The scheme on screen came from the old art:
+            // guard that exact object, drop to the pending
+            // default in the theme modes (blue unchanged),
+            // and let the rescheduled precompute / fresh
+            // scheme repaint with the new art's color.
+            filesStaleColorScheme = lastColorScheme
+            val mode = Preferences.getNowPlayingColorSchemeMode(
+                Preferences.nowPlayingScreen
+            )
+            if (filesIsThemeColorMode(mode) &&
+                highlightColor != null
+            ) {
+                highlightColor = null
+                updatePlayingRows(currentIdentity, currentIdentity)
+            }
+        }
+        scheduleHighlightPrecompute()
     }
 
     private fun cancelScheduledPrecompute() {
@@ -686,7 +912,7 @@ class FileAdapter(
         force: Boolean = false
     ) {
         val eq = holder.playingEq ?: return
-        val isCurrentSong = song.id != -1L && song.id == playingSongId
+        val isCurrentSong = filesIdentityMatches(filesPlayingIdentity, song)
         val state = when {
             !isCurrentSong || isChecked -> 0
             filesEqPlayerExpanded() -> 0
@@ -765,10 +991,15 @@ class FileAdapter(
      * that are not visible get a payload notify so a cached
      * holder cannot scroll back in with stale color/EQ.
      */
-    private fun updatePlayingRows(oldId: Long, newId: Long) {
+    private fun updatePlayingRows(
+        oldIdentity: FilesPlayingIdentity?,
+        newIdentity: FilesPlayingIdentity?
+    ) {
         val computing = attachedRecyclerViews.firstOrNull { it.isComputingLayout }
         if (computing != null) {
-            computing.post { updatePlayingRows(oldId, newId) }
+            computing.post {
+                updatePlayingRows(oldIdentity, newIdentity)
+            }
             return
         }
         val visiblePositions = mutableSetOf<Int>()
@@ -786,13 +1017,17 @@ class FileAdapter(
                 if (position == RecyclerView.NO_POSITION) continue
                 visiblePositions.add(position)
                 val song = files.getOrNull(position) as? Song ?: continue
-                if (song.id == oldId || song.id == newId) {
+                if (filesIdentityMatches(oldIdentity, song) ||
+                    filesIdentityMatches(newIdentity, song)
+                ) {
                     bindPlayingIndicator(holder, song, isChecked(song))
                 }
             }
         }
         files.forEachIndexed { index, item ->
-            if (item is Song && (item.id == oldId || item.id == newId) &&
+            if (item is Song &&
+                (filesIdentityMatches(oldIdentity, item) ||
+                    filesIdentityMatches(newIdentity, item)) &&
                 index !in visiblePositions
             ) {
                 notifyItemChanged(index, PAYLOAD_PLAYING_STATE)
@@ -910,15 +1145,18 @@ class FileAdapter(
         // position order queued the current song behind
         // off-screen neighbours above it.
         val orderedSongs = mutableListOf<Song>()
-        val seenIds = mutableSetOf<Long>()
+        val seenIdentities = mutableSetOf<FilesPlayingIdentity>()
         fun addSong(song: Song?) {
-            if (song != null && song.id != -1L &&
-                seenIds.add(song.id)
+            val identity = song?.let { filesIdentityOf(it) }
+            if (song != null && identity != null &&
+                seenIdentities.add(identity)
             ) {
                 orderedSongs.add(song)
             }
         }
-        addSong(lastPlayingSong?.takeIf { it.id == playingSongId })
+        addSong(lastPlayingSong?.takeIf {
+            filesIdentityMatches(filesPlayingIdentity, it)
+        })
         for (position in visiblePositions.sorted()) {
             addSong(files.getOrNull(position) as? Song)
         }
@@ -931,7 +1169,7 @@ class FileAdapter(
         // batch in the semaphore queue.
         val desiredKeys = orderedSongs.map { song ->
             HighlightCacheKey(
-                song.id, mode, background,
+                song.id, song.data, mode, background,
                 song.rawDateModified, activity.isNightMode
             )
         }.toSet()
@@ -942,7 +1180,7 @@ class FileAdapter(
             // job for it is promoted ahead of the waiters.
             precomputeHighlight(
                 scope, song, mode, background,
-                priority = song.id == playingSongId
+                priority = filesIdentityMatches(filesPlayingIdentity, song)
             )
         }
     }
@@ -956,7 +1194,7 @@ class FileAdapter(
     ) {
         if (song.id == -1L) return
         val cacheKey = HighlightCacheKey(
-            song.id, mode, background,
+            song.id, song.data, mode, background,
             song.rawDateModified, activity.isNightMode
         )
         if (cacheKey in highlightColorCache) {
@@ -1031,21 +1269,23 @@ class FileAdapter(
                     // emission (e.g. play/pause) while the
                     // scheme is still pending.
                     storeFilesHighlightColor(
-                        cacheKey, color, playingSongId
+                        cacheKey, color, filesPlayingIdentity
                     )
                     // The song became current before its color was
                     // ready and the row is showing the default
                     // color (pending): repaint with the real
                     // color right away instead of waiting for
                     // the scheme.
-                    if (song.id == playingSongId &&
+                    if (filesIdentityMatches(filesPlayingIdentity, song) &&
                         highlightColor == null &&
                         Preferences.getNowPlayingColorSchemeMode(
                             Preferences.nowPlayingScreen
                         ) == mode
                     ) {
                         highlightColor = color
-                        updatePlayingRows(song.id, song.id)
+                        updatePlayingRows(
+                            filesIdentityOf(song), filesIdentityOf(song)
+                        )
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1180,7 +1420,7 @@ class FileAdapter(
     }
 
     private fun bindPlayingIndicator(holder: ViewHolder, song: Song, isChecked: Boolean) {
-        val isCurrentSong = song.id != -1L && song.id == playingSongId
+        val isCurrentSong = filesIdentityMatches(filesPlayingIdentity, song)
         // Null highlightColor = pending theme color: title
         // and EQ keep the default color until it is ready.
         val color = if (isCurrentSong) highlightColor else null
