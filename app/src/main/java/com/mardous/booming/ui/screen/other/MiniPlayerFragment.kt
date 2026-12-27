@@ -116,6 +116,36 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // actual color immediately instead of waiting for scheme
     // generation again.
     private val titleColorCache = mutableMapOf<TitleColorCacheKey, Int>()
+
+    // Mini Player own LRU cache access: a color that is
+    // actually used, or newly stored, becomes most-recent;
+    // eviction removes least-recently-used entries only,
+    // never the just-stored entry, and always enforces the
+    // 128 cap.
+    private fun miniTitleColorFromCache(
+        cacheKey: TitleColorCacheKey
+    ): Int? {
+        val color = titleColorCache.remove(cacheKey) ?: return null
+        titleColorCache[cacheKey] = color
+        return color
+    }
+
+    private fun storeMiniTitleColor(
+        cacheKey: TitleColorCacheKey,
+        color: Int,
+        protectedSongId: Long
+    ) {
+        titleColorCache.remove(cacheKey)
+        titleColorCache[cacheKey] = color
+        while (titleColorCache.size > TITLE_COLOR_CACHE_MAX) {
+            val eldest = titleColorCache.keys.firstOrNull {
+                it != cacheKey && it.songId != protectedSongId
+            } ?: titleColorCache.keys.firstOrNull {
+                it != cacheKey
+            } ?: break
+            titleColorCache.remove(eldest)
+        }
+    }
     private val precomputingKeys = mutableSetOf<TitleColorCacheKey>()
     private val precomputeJobs =
         mutableMapOf<TitleColorCacheKey, Job>()
@@ -470,24 +500,14 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         if (resolvedColor != null &&
             scheme.mode == preferredMode && scheme.songId == song.id
         ) {
-            if (titleColorCache.size >= TITLE_COLOR_CACHE_MAX &&
-                cacheKey !in titleColorCache
-            ) {
-                // Evict the oldest entries instead of clearing
-                // all: clear-all dropped precomputed neighbour
-                // colors and made them recompute next emission.
-                repeat(TITLE_COLOR_CACHE_MAX / 4) {
-                    titleColorCache.keys.firstOrNull()?.let {
-                        titleColorCache.remove(it)
-                    }
-                }
-            }
-            titleColorCache[cacheKey] = resolvedColor
+            storeMiniTitleColor(
+                cacheKey, resolvedColor, song.id
+            )
         }
         // Null = pending theme color: keep the default title
         // color until the real color is ready.
         val color = resolvedColor
-            ?: titleColorCache[cacheKey]
+            ?: miniTitleColorFromCache(cacheKey)
             ?: defaultTitleColor
         if (color != null &&
             currentBinding.songTitle.currentTextColor != color
@@ -738,14 +758,10 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                     // an unstored repaint would flip back to
                     // the default color on the next apply
                     // while the scheme is still pending.
-                    if (titleColorCache.size >= TITLE_COLOR_CACHE_MAX &&
-                        cacheKey !in titleColorCache
-                    ) {
-                        titleColorCache.keys.firstOrNull {
-                            it.songId != playerViewModel.currentSong.id
-                        }?.let { titleColorCache.remove(it) }
-                    }
-                    titleColorCache[cacheKey] = color
+                    storeMiniTitleColor(
+                        cacheKey, color,
+                        playerViewModel.currentSong.id
+                    )
                     // The song became current before its color was
                     // ready and the title is showing the pending
                     // default color: repaint with the real

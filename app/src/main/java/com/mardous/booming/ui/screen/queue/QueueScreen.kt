@@ -254,17 +254,10 @@ fun QueueScreen(
             colorScheme.mode == preferredMode &&
             colorScheme.songId == currentSong.id
         ) {
-            if (highlightColorCache.size >= 128 &&
-                highlightCacheKey !in highlightColorCache
-            ) {
-                // Evict only the oldest non-current entry:
-                // clear-all wiped every precomputed neighbour
-                // color and brought the pending default back.
-                highlightColorCache.keys.firstOrNull {
-                    it.firstOrNull() != currentSong.id
-                }?.let { highlightColorCache.remove(it) }
-            }
-            highlightColorCache[highlightCacheKey] = resolvedHighlightColor
+            storeQueueHighlightColor(
+                highlightColorCache, highlightCacheKey,
+                resolvedHighlightColor, currentSong.id
+            )
         }
     }
     val highlightColor = resolvedHighlightColor
@@ -273,7 +266,9 @@ fun QueueScreen(
             // Cache miss = pending: null paints the default
             // content color for title and EQ (see row below).
             highlightCacheVersion
-            highlightColorCache[highlightCacheKey]
+            queueHighlightColorFromCache(
+                highlightColorCache, highlightCacheKey
+            )
         } else {
             null
         }
@@ -494,19 +489,15 @@ fun QueueScreen(
                 if (color != null) {
                     // No clear-all eviction from precompute:
                     // scrolling would thrash the cache.
-                    // Evict only the oldest entry when full
-                    // (never the current song's), so the
+                    // LRU eviction when full (never the
+                    // current song's or just-stored color), so the
                     // current row's precomputed color is
                     // always stored and cannot flip back
                     // to the pending default color.
-                    if (highlightColorCache.size >= 128 &&
-                        cacheKey !in highlightColorCache
-                    ) {
-                        highlightColorCache.keys.firstOrNull {
-                            it.firstOrNull() != latestCurrentSongId
-                        }?.let { highlightColorCache.remove(it) }
-                    }
-                    highlightColorCache[cacheKey] = color
+                    storeQueueHighlightColor(
+                        highlightColorCache, cacheKey, color,
+                        latestCurrentSongId
+                    )
                     highlightCacheVersion++
                 }
             } catch (e: CancellationException) {
@@ -1319,6 +1310,40 @@ private data class QueuePrecomputeTarget(
  * the default content color until it arrives, never the
  * previous song's color.
  */
+
+// Queue own LRU cache access: a color that is actually used,
+// or newly stored, becomes most-recent; eviction removes
+// least-recently-used entries only, never the just-stored
+// entry, and always enforces the 128 cap. Main thread only
+// (composition, effects, job completions), like the rest of
+// Queue's indicator bookkeeping.
+private fun queueHighlightColorFromCache(
+    cache: MutableMap<List<Any>, Int>,
+    cacheKey: List<Any>
+): Int? {
+    val color = cache.remove(cacheKey) ?: return null
+    cache[cacheKey] = color
+    return color
+}
+
+private fun storeQueueHighlightColor(
+    cache: MutableMap<List<Any>, Int>,
+    cacheKey: List<Any>,
+    color: Int,
+    protectedSongId: Long
+) {
+    cache.remove(cacheKey)
+    cache[cacheKey] = color
+    while (cache.size > 128) {
+        val eldest = cache.keys.firstOrNull {
+            it != cacheKey && it.firstOrNull() != protectedSongId
+        } ?: cache.keys.firstOrNull {
+            it != cacheKey
+        } ?: break
+        cache.remove(eldest)
+    }
+}
+
 private fun resolveQueueHighlightColor(
     scheme: PlayerColorScheme,
     songId: Long,

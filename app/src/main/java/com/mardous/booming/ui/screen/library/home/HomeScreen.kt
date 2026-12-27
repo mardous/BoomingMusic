@@ -334,14 +334,18 @@ fun HomeScreen(
         // Read the version so precompute completion recomposes.
         highlightCacheVersion
         resolvedSongColor
-            ?: highlightColorCache[songCacheKey]
+            ?: homeHighlightColorFromCache(
+                highlightColorCache, songCacheKey
+            )
     } else {
         null
     }
     val albumTitleColor = if (hasCurrentSong) {
         highlightCacheVersion
         resolvedAlbumColor
-            ?: highlightColorCache[albumCacheKey]
+            ?: homeHighlightColorFromCache(
+                highlightColorCache, albumCacheKey
+            )
     } else {
         null
     }
@@ -914,32 +918,39 @@ private object HomeHighlightColorStore {
     val cache = mutableMapOf<HomeHighlightCacheKey, Int>()
 }
 
+// Home own LRU cache access: a color that is actually used
+// becomes most-recent, so frequently shown Home colors are
+// not evicted while stale entries remain.
+private fun homeHighlightColorFromCache(
+    cache: MutableMap<HomeHighlightCacheKey, Int>,
+    cacheKey: HomeHighlightCacheKey
+): Int? {
+    val color = cache.remove(cacheKey) ?: return null
+    cache[cacheKey] = color
+    return color
+}
+
 private fun storeHomeHighlightColor(
     cache: MutableMap<HomeHighlightCacheKey, Int>,
     cacheKey: HomeHighlightCacheKey,
     color: Int,
     protectedKeys: Set<HomeHighlightCacheKey> = emptySet()
 ) {
-    if (cache.size >= HOME_HIGHLIGHT_CACHE_MAX && cacheKey !in cache) {
-        // Evict the oldest entries instead of clearing all:
-        // clear-all dropped precomputed Home colors and made
-        // them recompute on the next effect run. The current
-        // song/album entries are protected: evicting one
-        // while its scheme is pending would flip its title
-        // from the real color back to the pending default.
-        var evicted = 0
-        val iterator = cache.keys.iterator()
-        while (iterator.hasNext() &&
-            evicted < HOME_HIGHLIGHT_CACHE_MAX / 4
-        ) {
-            val oldest = iterator.next()
-            if (oldest !in protectedKeys) {
-                iterator.remove()
-                evicted++
-            }
-        }
-    }
+    // Newly stored/updated colors become most-recent. Evict
+    // least-recently-used entries only, never the just-stored
+    // entry; the current song/album entries stay protected
+    // while alternatives exist, and the 128 cap is always
+    // enforced even if protected entries fill the cache.
+    cache.remove(cacheKey)
     cache[cacheKey] = color
+    while (cache.size > HOME_HIGHLIGHT_CACHE_MAX) {
+        val eldest = cache.keys.firstOrNull {
+            it != cacheKey && it !in protectedKeys
+        } ?: cache.keys.firstOrNull {
+            it != cacheKey
+        } ?: break
+        cache.remove(eldest)
+    }
 }
 
 /**

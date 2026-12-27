@@ -118,6 +118,35 @@ open class SongAdapter(
     // replaying a song paints its actual color immediately
     // instead of waiting for scheme generation again.
     private val highlightColorCache = mutableMapOf<HighlightCacheKey, Int>()
+
+    // Songs own LRU cache access: a color that is actually
+    // used, or newly stored, becomes most-recent; eviction
+    // removes least-recently-used entries only, never the
+    // just-stored entry, and always enforces the 128 cap.
+    private fun songsHighlightColorFromCache(
+        cacheKey: HighlightCacheKey
+    ): Int? {
+        val color = highlightColorCache.remove(cacheKey) ?: return null
+        highlightColorCache[cacheKey] = color
+        return color
+    }
+
+    private fun storeSongsHighlightColor(
+        cacheKey: HighlightCacheKey,
+        color: Int,
+        protectedSongId: Long
+    ) {
+        highlightColorCache.remove(cacheKey)
+        highlightColorCache[cacheKey] = color
+        while (highlightColorCache.size > HIGHLIGHT_CACHE_MAX) {
+            val eldest = highlightColorCache.keys.firstOrNull {
+                it != cacheKey && it.songId != protectedSongId
+            } ?: highlightColorCache.keys.firstOrNull {
+                it != cacheKey
+            } ?: break
+            highlightColorCache.remove(eldest)
+        }
+    }
     // Scope of the playing-state collector, reused to precompute
     // highlight colors for visible rows (see below).
     private var indicatorScope: kotlinx.coroutines.CoroutineScope? = null
@@ -244,7 +273,7 @@ open class SongAdapter(
         // directly, as their final color.
         val newColor = resolveHighlightColor(
             scheme, song.id, preferredMode, background
-        ) ?: highlightColorCache[cacheKey]
+        ) ?: songsHighlightColorFromCache(cacheKey)
         if (newColor != highlightColor) {
             highlightColor = newColor
             updatePlayingRows(song.id, song.id)
@@ -382,17 +411,9 @@ open class SongAdapter(
         if (resolvedColor != null &&
             scheme.mode == preferredMode && scheme.songId == song.id
         ) {
-            if (highlightColorCache.size >= HIGHLIGHT_CACHE_MAX &&
-                cacheKey !in highlightColorCache
-            ) {
-                // Evict only the oldest non-current
-                // entry: clear-all wiped every
-                // precomputed neighbour color.
-                highlightColorCache.keys.firstOrNull {
-                    it.songId != song.id
-                }?.let { highlightColorCache.remove(it) }
-            }
-            highlightColorCache[cacheKey] = resolvedColor
+            storeSongsHighlightColor(
+                cacheKey, resolvedColor, song.id
+            )
         }
         // Pending scheme: cached/precomputed real
         // color, or null (default title/EQ color)
@@ -402,7 +423,7 @@ open class SongAdapter(
         // resolve to blue directly above, as
         // their final color.
         val newColor = resolvedColor
-            ?: highlightColorCache[cacheKey]
+            ?: songsHighlightColorFromCache(cacheKey)
         if (song.id == playingSongId && isPlaying == isPlayingNow &&
             newColor == highlightColor
         ) {
@@ -1042,21 +1063,16 @@ open class SongAdapter(
                     // No clear-all eviction from precompute: a
                     // scrolling list would thrash the cache and
                     // drop colors that are about to be used.
-                    // Evict only the oldest entry when full
-                    // (never the current song's), so a color
+                    // LRU eviction when full (never the
+                    // current song's or just-stored color), so a color
                     // repainted below is always stored: an
                     // unstored repaint would flip back to the
                     // default color on the next collector
                     // emission (e.g. play/pause) while the
                     // scheme is still pending.
-                    if (highlightColorCache.size >= HIGHLIGHT_CACHE_MAX &&
-                        cacheKey !in highlightColorCache
-                    ) {
-                        highlightColorCache.keys.firstOrNull {
-                            it.songId != playingSongId
-                        }?.let { highlightColorCache.remove(it) }
-                    }
-                    highlightColorCache[cacheKey] = color
+                    storeSongsHighlightColor(
+                        cacheKey, color, playingSongId
+                    )
                     // The song became current before its color was
                     // ready and the row is showing the default
                     // color (pending): repaint with the real
