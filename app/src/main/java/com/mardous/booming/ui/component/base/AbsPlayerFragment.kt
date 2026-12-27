@@ -768,8 +768,6 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         // goes through the catch-up suppression above.
         val instantFirstScheme = !hasAppliedRealScheme &&
             schemeMatchesCurrentEntry
-        val effectiveSuppress = suppressReveal || suppressCatchUp ||
-            instantFirstScheme
 
         // An untagged scheme is never treated as the current song:
         // it cannot prove a song change (or a restart), so it never
@@ -812,6 +810,21 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             schemeSongId != null && schemeSongId == lastSchemeSongId &&
             scheme.queueIndex == lastSchemeQueueIndex &&
             scheme.revealNonce != lastRevealNonce
+        // Manual scrub/seek-back to the start of the same song is
+        // positioning, never a song change, so it must not reveal
+        // even if the scheme arrives carrying a bumped nonce or a
+        // shifted index. Guarding only the nonce bump in
+        // PlayerViewModel was not enough on device (the reveal
+        // still fired), so the decision is guarded here too.
+        // Previous/next taps clear the token before issuing, so
+        // they still reveal immediately after a scrub.
+        val suppressManualSeek = isSongChange &&
+            schemeSongId != null && schemeSongId == lastSchemeSongId &&
+            playerViewModel.consumeManualSeekRevealSuppression(
+                schemeSongId, scheme.revealNonce
+            )
+        val effectiveSuppress = suppressReveal || suppressCatchUp ||
+            instantFirstScheme || suppressManualSeek
 
         // The scheme is tagged with the song it was generated for, because
         // it can arrive before or after the current-song state updates.
@@ -948,10 +961,9 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             schemeSongId != null && schemeSongId == trackedEntrySongId &&
             scheme.queueIndex == trackedEntryIndex &&
             nowMs - trackedEntryChangedAtMs > REVEAL_STALENESS_MS
-        // Manual scrub/seek-back to the start never reaches here
-        // as a nonce bump: PlayerViewModel marks manual seeks and
-        // does not count them as restarts, so only previous-button
-        // restarts and automatic repeats arrive as nonce changes.
+        // Manual scrub/seek-back to the start is suppressed above
+        // via suppressManualSeek, so only previous-button restarts
+        // and automatic repeats reveal as nonce changes.
         // Tiny repeat-one songs restart faster than the reveal
         // itself; throttle those restart circles so they do not
         // churn the GPU in a loop. Genuine song changes (rapid
