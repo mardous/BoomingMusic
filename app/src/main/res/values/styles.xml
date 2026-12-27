@@ -98,7 +98,8 @@
         <item name="android:thumbTint">?colorPrimary</item>
         <item name="android:progressBackgroundTint">?android:attr/textColorTertiary</item>
         <item name="android:clickable">true</item>
-        <item name="android:splitTrack">false</item>
+        <!-- Split the track around the thumb for a gap, like the default slider -->
+        <item name="android:splitTrack">true</item>
         <item name="android:thumb">@drawable/squiggly_thumb</item>
     </style>
 

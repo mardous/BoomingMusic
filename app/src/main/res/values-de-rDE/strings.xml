@@ -583,8 +583,8 @@
     <string name="now_playing_screen_title">Stil</string>
     <string name="open_on_play_title">Bei Wiedergabe öffnen</string>
     <string name="open_on_play_summary">Die Wiedergabe-Ansicht nach Wiedergabe-Start automatisch erweitern.</string>
-    <string name="squiggly_seek_bar_title">Wellenförmiger Fortschrittsbalken</string>
-    <string name="squiggly_seek_bar_summary">Wellenförmigen Suchbalken statt Standardregler verwenden.</string>
+
+
     <string name="scrolling_text_title">Lauftext aktivieren</string>
     <string name="scrolling_text_summary">Scrollt Songtitel, wenn sie zu lang sind, um angezeigt zu werden. Verbraucht möglicherweise etwas mehr Akkuleistung.</string>
     <string name="extra_controls_title">Zusätzliche Steuerelemente</string>

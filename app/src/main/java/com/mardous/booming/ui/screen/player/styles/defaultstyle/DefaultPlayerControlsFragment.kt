@@ -197,7 +197,7 @@ class DefaultPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragmen
         )
         return listOfNotNull(
             binding.playPauseButton.tintTarget(oldPlayPauseColor, newEmphasisColor),
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, newEmphasisColor),
+            binding.progressSlider.tintTarget(oldSliderColor, newEmphasisColor),
             binding.nextButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.previousButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.shuffleButton.iconButtonTintTarget(oldShuffleColor, newShuffleColor),

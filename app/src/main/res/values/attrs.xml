@@ -40,6 +40,7 @@
         <attr name="android:progress" format="integer"/>
         <attr name="android:max" format="integer"/>
         <attr name="android:min" format="integer"/>
+        <attr name="android:contentDescription" format="string"/>
     </declare-styleable>
 
     <declare-styleable name="MorphicIconButton">

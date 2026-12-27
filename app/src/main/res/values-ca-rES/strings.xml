@@ -593,8 +593,8 @@
     <string name="now_playing_screen_title">Estil</string>
     <string name="open_on_play_title">Obre en reproduir</string>
     <string name="open_on_play_summary">Expandeix automàticament el panell d\'Ara sona en reproduir una cançó.</string>
-    <string name="squiggly_seek_bar_title">Barra de reproducció ondulada</string>
-    <string name="squiggly_seek_bar_summary">Activa una barra de reproducció ondulada en comptes de la clàssica.</string>
+
+
     <string name="scrolling_text_title">Activa el text en desplaçament</string>
     <string name="scrolling_text_summary">El títol de la cançó es desplaçarà si no hi cap. Podria gastar una mica més de bateria.</string>
     <string name="extra_controls_title">Controls addicionals</string>

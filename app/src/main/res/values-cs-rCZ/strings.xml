@@ -601,8 +601,8 @@
     <string name="now_playing_screen_title">Styl</string>
     <string name="open_on_play_title">Otevřít při přehrávání</string>
     <string name="open_on_play_summary">Po spuštění přehrávání skladby automaticky rozbalte panel Nyní.</string>
-    <string name="squiggly_seek_bar_title">Čtvereční vyhledávací lišta</string>
-    <string name="squiggly_seek_bar_summary">Povolit wavy seek bar namísto výchozího posuvníku.</string>
+
+
     <string name="scrolling_text_title">Povolit posouvání textu</string>
     <string name="scrolling_text_summary">Posune titulky skladeb, pokud je příliš dlouhé, aby se daly do chodu. Může použít trochu více baterie.</string>
     <string name="extra_controls_title">Extra ovládací prvky</string>

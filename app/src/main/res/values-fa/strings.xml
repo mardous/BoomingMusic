@@ -603,8 +603,8 @@
     <string name="now_playing_screen_title">سبک</string>
     <string name="open_on_play_title">در پخش باز کنید</string>
     <string name="open_on_play_summary">پس از شروع پخش آهنگ، پانل Now Playing را به طور خودکار گسترش دهید.</string>
-    <string name="squiggly_seek_bar_title">نوار جست و جوی خمیده</string>
-    <string name="squiggly_seek_bar_summary">به جای نوار لغزنده پیش فرض، نوار جستجوی موجی را فعال کنید.</string>
+
+
     <string name="scrolling_text_title">فعال کردن پیمایش متن</string>
     <string name="scrolling_text_summary">عناوین آهنگ‌ها را زمانی که خیلی طولانی نیست و مناسب نیست پیمایش می‌کند. ممکن است کمی بیشتر از باتری استفاده کند.</string>
     <string name="extra_controls_title">کنترل های اضافی</string>

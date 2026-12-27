@@ -634,8 +634,8 @@
     <string name="no_profile_imported">Ühtegi profiili pole imporditud.</string>
     <string name="not_supported">Tugi puudub</string>
     <string name="are_you_sure_you_want_to_reset_the_equalizer">Kas oled kindel, et soovid ekvalaiseri lähtestada? \n\nSellega eemaldad kõik oma profiilid.</string>
-    <string name="squiggly_seek_bar_title">Vingerdav edenemisriba</string>
-    <string name="squiggly_seek_bar_summary">Vaikimisi slaideri asemel kasuta vingerdavat edanemisriba/kerimisriba.</string>
+
+
     <string name="image_size_large">Suur (aeglasem)</string>
     <string name="image_size_medium">Keskmine (vaikimisi, soovitatav)</string>
     <string name="image_size_small">Väike (kiire, aga kehvema kvaliteediga)</string>

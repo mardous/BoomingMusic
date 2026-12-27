@@ -161,7 +161,15 @@ fun Slider.applyColor(@ColorInt color: Int) {
     color.toColorStateList().run {
         thumbTintList = this
         trackActiveTintList = this
-        trackInactiveTintList = ColorStateList.valueOf(color.withAlpha(0.1f))
+        // End dot / ticks follow the song colour too, instead of
+        // staying on the theme tick colour.
+        tickActiveTintList = this
+        tickInactiveTintList = this
+        // Multiply the colour's own alpha instead of replacing it,
+        // so a translucent/transparent colour stays that way.
+        trackInactiveTintList = ColorStateList.valueOf(
+            color.withAlpha(0.1f * android.graphics.Color.alpha(color) / 255f)
+        )
     }
 }
 

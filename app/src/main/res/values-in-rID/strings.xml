@@ -577,8 +577,8 @@
     <string name="now_playing_screen_title">Gaya</string>
     <string name="open_on_play_title">Buka saat diputar</string>
     <string name="open_on_play_summary">Perluas panel Sedang Diputar secara otomatis setelah mulai memutar lagu.</string>
-    <string name="squiggly_seek_bar_title">Bilah pencari bergelombang</string>
-    <string name="squiggly_seek_bar_summary">Aktifkan bilah pencari bergelombang sebagai pengganti slider default.</string>
+
+
     <string name="scrolling_text_title">Aktifkan teks bergulir</string>
     <string name="scrolling_text_summary">Menggulirkan judul lagu saat terlalu panjang untuk ditampilkan. Mungkin sedikit lebih boros baterai.</string>
     <string name="extra_controls_title">Kontrol tambahan</string>

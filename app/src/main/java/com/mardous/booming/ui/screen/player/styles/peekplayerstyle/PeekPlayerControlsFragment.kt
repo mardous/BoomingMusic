@@ -95,7 +95,7 @@ class PeekPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragment_p
             scheme.primaryColor
         }
         return listOfNotNull(
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, newSliderColor),
+            binding.progressSlider.tintTarget(oldSliderColor, newSliderColor),
             binding.songCurrentProgress.tintTarget(oldSecondaryTextColor, scheme.onSurfaceVariantColor),
             binding.songTotalTime.tintTarget(oldSecondaryTextColor, scheme.onSurfaceVariantColor),
             binding.playPauseButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),

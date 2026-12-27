@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <string-array name="pref_progress_bar_style_entries">
+        <item>@string/progress_bar_style_default</item>
+        <item>@string/progress_bar_style_flat</item>
+        <item>@string/progress_bar_style_squiggly</item>
+    </string-array>
+
+    <string-array name="pref_progress_bar_style_values">
+        <item>default</item>
+        <item>flat</item>
+        <item>squiggly</item>
+    </string-array>
+
     <string-array name="pref_appbar_mode_entries">
         <item>@string/compact</item>
         <item>@string/expanded</item>
