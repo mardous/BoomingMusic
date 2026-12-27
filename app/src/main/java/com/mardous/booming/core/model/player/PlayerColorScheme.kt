@@ -85,12 +85,6 @@ data class PlayerColorScheme(
      * file and must not accept this scheme's colors. */
     val songDataPath: String = "",
     val songVolumeName: String? = null,
-    /** File identity of the song this scheme was generated
-     * for: MediaStore ids are only unique per volume, so
-     * the same id on another volume/path is a different
-     * file and must not accept this scheme's colors. */
-    val songDataPath: String = "",
-    val songVolumeName: String? = null,
     /** Timeline index this scheme was generated for, or -1 when unknown.
      * The same song can appear twice in the queue; the index tells those
      * entries apart so next/previous between them still reveals. The
