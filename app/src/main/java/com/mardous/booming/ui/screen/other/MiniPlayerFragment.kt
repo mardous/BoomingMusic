@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -1017,10 +1018,44 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             start = CoroutineStart.LAZY
         ) {
             try {
-                val colors = precomputeSemaphore.withPermit {
-                    computeTitleAndControlColors(
-                        activityContext, song, mode, background, style
-                    )
+                // Bounded retry: after a cover edit the
+                // title/controls sit at the pending default
+                // until this precompute (or a new scheme)
+                // repaints them, so a single transient
+                // failure (palette load error, recycled
+                // bitmap) must not leave them stuck there
+                // until the next song change or resume.
+                // At most PRECOMPUTE_MAX_ATTEMPTS tries with
+                // a growing delay between them; the
+                // semaphore is released during the delay so
+                // neighbour jobs are not blocked, and
+                // cancellation (stale neighbour/mode, view
+                // destroyed) stops the retry at once.
+                var colors: Pair<Int, MiniControlColors?>? = null
+                var attempt = 0
+                while (true) {
+                    attempt++
+                    try {
+                        colors = precomputeSemaphore.withPermit {
+                            computeTitleAndControlColors(
+                                activityContext, song, mode,
+                                background, style
+                            )
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        colors = null
+                    }
+                    if (colors?.second != null ||
+                        attempt >= PRECOMPUTE_MAX_ATTEMPTS
+                    ) {
+                        break
+                    }
+                    if (!currentCoroutineContext().isActive) {
+                        return@launch
+                    }
+                    delay(PRECOMPUTE_RETRY_DELAY_MS * attempt)
                 }
                 val color = colors?.first
                 val controlColors = colors?.second
@@ -1179,5 +1214,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         const val FALLBACK_BLUE = 0xFF55B7FE.toInt()
         const val TITLE_COLOR_CACHE_MAX = 128
         const val PRECOMPUTE_COVER_SIZE = 256
+        const val PRECOMPUTE_MAX_ATTEMPTS = 3
+        const val PRECOMPUTE_RETRY_DELAY_MS = 600L
     }
 }
