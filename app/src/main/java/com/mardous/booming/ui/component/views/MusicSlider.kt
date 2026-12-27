@@ -7,7 +7,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -668,36 +667,12 @@ class MusicSlider @JvmOverloads constructor(
                 }
             }
         } else {
-            // Match the default bar exactly, like Flat does by inheriting:
-            // read the effective track/thumb sizes Default would get in
-            // this layout (layout override, else the Material theme
-            // default) instead of hardcoding 24dp/36dp, which made
-            // Squiggly thicker than Default in non-expressive layouts.
-            val reference = Slider(context)
-            val trackPx = (if (trackHeight != -1) trackHeight else reference.trackHeight)
-                .toFloat()
-            val thumbHeightPx = if (thumbHeight != -1) thumbHeight else reference.thumbHeight
-            (seekBar?.progressDrawable as? SquigglyProgress)?.let { squiggly ->
-                // Total wave height = stroke + 2 * amplitude, and the
-                // drawable multiplies amplitude by 1.2 (waveSign), so
-                // 0.40 + 2 * 1.2 * 0.25 = 1.00 * track height exactly.
-                squiggly.strokeWidth = trackPx * 0.40f
-                squiggly.lineAmplitude = trackPx * 0.25f
-                squiggly.waveLength = trackPx * 1.4f
-                // Phase speed proportional to the wavelength, so the
-                // wave travels at the same relative speed on every
-                // density/track size instead of a fixed px/s.
-                squiggly.phaseSpeed = squiggly.waveLength * 0.29f
-                squiggly.phaseOffset = squigglyPhase
-            }
-            // Thumb at exactly Default's thumb size (width from theme,
-            // height from layout override or theme).
-            seekBar?.thumb = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = reference.thumbWidth / 2f
-                setColor(Color.BLACK)
-                setSize(reference.thumbWidth, thumbHeightPx)
-            }
+            // Original squiggly style: keep the SquigglyProgress
+            // drawable defaults (stroke, amplitude, wavelength, phase
+            // speed) and the style thumb exactly as upstream, with no
+            // scaling to the Default track/thumb sizes. Only the wave
+            // phase carries over so it does not jump on style switch.
+            (seekBar?.progressDrawable as? SquigglyProgress)?.phaseOffset = squigglyPhase
         }
         // Restore the wrapper state into the fresh internal view,
         // including a deliberately transparent colour.

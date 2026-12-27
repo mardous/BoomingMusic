@@ -28,10 +28,9 @@ import com.mardous.booming.extensions.resources.withAlpha
 
 private const val TWO_PI = (Math.PI * 2f).toFloat()
 
-// Inactive-track opacity, matching the Flat/Default styles (10%)
-// so switching styles does not change the track darkness.
+// Inactive-track opacity, as in the original squiggly style.
 @VisibleForTesting
-internal const val DISABLED_ALPHA = 26
+internal const val DISABLED_ALPHA = 77
 
 // Opacity multiplier for the whole drawable in the disabled state
 // (Material disabled-state opacity), on top of the inactive track's
