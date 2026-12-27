@@ -10,57 +10,109 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-apks:
-    name: Build split release APKs and publish release
+    name: Build split release APKs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      make_latest: ${{ steps.version.outputs.make_latest }}
+      cert_sha256: ${{ steps.signing.outputs.cert_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
-
-      - name: Read version
+      - name: Read version from app/build.gradle.kts
         id: version
         run: |
-          VERSION=1.4.4
+          BLOCK=$(awk '/val currentVersion: Version = Version\./,/^\)/' app/build.gradle.kts)
+          TYPE=$(printf '%s\n' "$BLOCK" | sed -n 's/.*Version\.\([A-Za-z]*\)(.*/\1/p' | head -n 1)
+          MAJOR=$(printf '%s\n' "$BLOCK" | sed -n 's/.*versionMajor = \([0-9][0-9]*\).*/\1/p' | head -n 1)
+          MINOR=$(printf '%s\n' "$BLOCK" | sed -n 's/.*versionMinor = \([0-9][0-9]*\).*/\1/p' | head -n 1)
+          PATCH=$(printf '%s\n' "$BLOCK" | sed -n 's/.*versionPatch = \([0-9][0-9]*\).*/\1/p' | head -n 1)
+          BUILD=$(printf '%s\n' "$BLOCK" | sed -n 's/.*versionBuild = \([0-9][0-9]*\).*/\1/p' | head -n 1)
+          if [ -z "$TYPE" ] || [ -z "$MAJOR" ] || [ -z "$MINOR" ] || [ -z "$PATCH" ]; then
+            echo "::error::Could not parse currentVersion from app/build.gradle.kts; refusing to guess the version."
+            exit 1
+          fi
+          VERSION="$MAJOR.$MINOR.$PATCH"
+          case "$TYPE" in
+            Stable) ;;
+            Alpha) VERSION="$VERSION-alpha.${BUILD:-0}" ;;
+            Beta) VERSION="$VERSION-beta.${BUILD:-0}" ;;
+            RC) VERSION="$VERSION-rc.${BUILD:-0}" ;;
+            *)
+              echo "::error::Unknown Version type '$TYPE' in app/build.gradle.kts; refusing to guess the version."
+              exit 1
+              ;;
+          esac
+          if [ "$TYPE" = "Stable" ]; then
+            PRERELEASE=false
+            MAKE_LATEST=true
+          else
+            PRERELEASE=true
+            MAKE_LATEST=false
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building BoomingMusic $VERSION"
-
-      - name: Configure signing (debug fallback if secrets are missing)
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "make_latest=$MAKE_LATEST" >> "$GITHUB_OUTPUT"
+          echo "Building BoomingMusic $VERSION (prerelease=$PRERELEASE)"
+      - name: Configure signing (required for publish, debug fallback for test builds)
+        id: signing
         env:
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEY_ALIAS_SECRET: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
           STORE_PASSWORD_SECRET: ${{ secrets.STORE_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS_SECRET" ] && [ -n "$KEY_PASSWORD_SECRET" ] && [ -n "$STORE_PASSWORD_SECRET" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+            if [ ! -s "$RUNNER_TEMP/keystore.jks" ]; then
+              echo "::error::KEYSTORE_BASE64 did not decode to a non-empty keystore; refusing to build for publish."
+              exit 1
+            fi
+            keytool -exportcert -alias "$KEY_ALIAS_SECRET" -keystore "$RUNNER_TEMP/keystore.jks" -storepass "$STORE_PASSWORD_SECRET" -file "$RUNNER_TEMP/signing-cert.der" >/dev/null
+            CERT_SHA256=$(sha256sum "$RUNNER_TEMP/signing-cert.der" | cut -d' ' -f1)
+            EXPECTED=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -n "$EXPECTED" ]; then
+              if ! printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$'; then
+                echo "::error::EXPECTED_CERT_SHA256 is not a SHA-256 fingerprint; refusing to publish."
+                exit 1
+              fi
+              if [ "$EXPECTED" != "$CERT_SHA256" ]; then
+                echo "::error::Signing keystore certificate does not match EXPECTED_CERT_SHA256; refusing to publish."
+                exit 1
+              fi
+            elif [ "$PUBLISH_RELEASE" = "true" ]; then
+              echo "::warning::EXPECTED_CERT_SHA256 secret is not set; publishing is gated on the APKs matching the signing keystore certificate ($CERT_SHA256). Set the secret to pin the release key."
+            fi
+            echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/keystore.jks" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD_SECRET" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=$STORE_PASSWORD_SECRET" >> "$GITHUB_ENV"
             echo "Using release signing key from repository secrets."
+          elif [ "$PUBLISH_RELEASE" = "true" ]; then
+            echo "::error::publish_release=true but signing secrets are missing (need KEYSTORE_BASE64, KEY_ALIAS, KEY_PASSWORD and STORE_PASSWORD). Refusing to publish debug-signed APKs as a release."
+            exit 1
           else
-            echo "Signing secrets are not configured; release APKs will use the debug signing key."
+            echo "::warning::Signing secrets are not configured; these test APKs will use the debug signing key and must not be distributed as a release."
           fi
-
-      # Do not set RELEASE_TYPE=CI here: app/build.gradle.kts disables ABI
-      # splits for CI builds, which would produce universal APKs only.
-      # Without it, the github flavour produces arm64-v8a, armeabi-v7a, x86,
-      # x86_64 and universal APKs, matching the upstream release assets.
       - name: Build GitHub release APKs (split by ABI)
         run: chmod +x gradlew && ./gradlew assembleGithubRelease --stacktrace
-
       - name: Collect APKs
         run: |
           mkdir -p dist
@@ -69,44 +121,101 @@ jobs:
           COUNT=$(ls dist/*.apk | wc -l)
           echo "Collected $COUNT APKs"
           test "$COUNT" -eq 5
-
-      # Upload each APK as its own artifact so that no single artifact
-      # bundles all of the APKs together.
+      - name: Verify APK signer fingerprint (publish only)
+        if: inputs.publish_release
+        env:
+          EXPECTED_CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $ANDROID_HOME/build-tools; cannot verify APK signing, refusing to publish."
+            exit 1
+          fi
+          for apk in dist/*.apk; do
+            echo "Checking $apk"
+            CERTS=$("$APKSIGNER" verify --print-certs "$apk") || {
+              echo "::error::$apk failed apksigner verification; refusing to publish."
+              exit 1
+            }
+            echo "$CERTS"
+            APK_SHA256=$(printf '%s\n' "$CERTS" | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1 | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -z "$EXPECTED_CERT_SHA256" ] || [ "$APK_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::$apk signer fingerprint ($APK_SHA256) does not match the release signing certificate; refusing to publish."
+              exit 1
+            fi
+          done
+          echo "All APKs verified against the release signing certificate"
       - name: Upload arm64-v8a APK artifact
         uses: actions/upload-artifact@v6
         with:
           name: BoomingMusic-${{ steps.version.outputs.version }}-github-arm64-v8a
-          path: dist/BoomingMusic-${{ steps.version.outputs.version }}-github-arm64-v8a.apk
+          path: dist/BoomingMusic-*-github-arm64-v8a.apk
           if-no-files-found: error
-
       - name: Upload armeabi-v7a APK artifact
         uses: actions/upload-artifact@v6
         with:
           name: BoomingMusic-${{ steps.version.outputs.version }}-github-armeabi-v7a
-          path: dist/BoomingMusic-${{ steps.version.outputs.version }}-github-armeabi-v7a.apk
+          path: dist/BoomingMusic-*-github-armeabi-v7a.apk
           if-no-files-found: error
-
       - name: Upload x86 APK artifact
         uses: actions/upload-artifact@v6
         with:
           name: BoomingMusic-${{ steps.version.outputs.version }}-github-x86
-          path: dist/BoomingMusic-${{ steps.version.outputs.version }}-github-x86.apk
+          path: dist/BoomingMusic-*-github-x86.apk
           if-no-files-found: error
-
       - name: Upload x86_64 APK artifact
         uses: actions/upload-artifact@v6
         with:
           name: BoomingMusic-${{ steps.version.outputs.version }}-github-x86_64
-          path: dist/BoomingMusic-${{ steps.version.outputs.version }}-github-x86_64.apk
+          path: dist/BoomingMusic-*-github-x86_64.apk
           if-no-files-found: error
-
       - name: Upload universal APK artifact
         uses: actions/upload-artifact@v6
         with:
           name: BoomingMusic-${{ steps.version.outputs.version }}-github-universal
-          path: dist/BoomingMusic-${{ steps.version.outputs.version }}-github-universal.apk
+          path: dist/BoomingMusic-*-github-universal.apk
           if-no-files-found: error
-
+  publish-release:
+    name: Publish GitHub release with split APK assets
+    needs: build-apks
+    if: inputs.publish_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download split APK artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist
+          pattern: BoomingMusic-*-github-*
+          merge-multiple: true
+      - name: Verify APK signer fingerprint
+        env:
+          EXPECTED_CERT_SHA256: ${{ needs.build-apks.outputs.cert_sha256 }}
+        run: |
+          ls -lh dist
+          COUNT=$(ls dist/*.apk | wc -l)
+          echo "Downloaded $COUNT APKs"
+          test "$COUNT" -eq 5
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $ANDROID_HOME/build-tools; cannot verify APK signing, refusing to publish."
+            exit 1
+          fi
+          for apk in dist/*.apk; do
+            echo "Checking $apk"
+            CERTS=$("$APKSIGNER" verify --print-certs "$apk") || {
+              echo "::error::$apk failed apksigner verification; refusing to publish."
+              exit 1
+            }
+            echo "$CERTS"
+            APK_SHA256=$(printf '%s\n' "$CERTS" | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1 | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -z "$EXPECTED_CERT_SHA256" ] || [ "$APK_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::$apk signer fingerprint ($APK_SHA256) does not match the release signing certificate; refusing to publish."
+              exit 1
+            fi
+          done
+          echo "All APKs verified against the release signing certificate"
       - name: Write release notes
         run: |
           cat > release-notes.md <<'EOF'
@@ -124,15 +233,13 @@ jobs:
           - Download the file that matches your device architecture (**arm64-v8a** for most modern phones), or the **universal** build if you are not sure.
           EOF
           cat release-notes.md
-
       - name: Publish GitHub release with split APK assets
-        if: inputs.publish_release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.version.outputs.version }}
-          name: v${{ steps.version.outputs.version }} (Progress bar styles)
+          tag_name: v${{ needs.build-apks.outputs.version }}
+          name: v${{ needs.build-apks.outputs.version }} (Progress bar styles)
           body_path: release-notes.md
           draft: false
-          prerelease: false
-          make_latest: true
+          prerelease: ${{ needs.build-apks.outputs.prerelease }}
+          make_latest: ${{ needs.build-apks.outputs.make_latest }}
           files: dist/*.apk

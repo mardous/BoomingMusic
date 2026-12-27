@@ -1011,6 +1011,15 @@ class MusicSlider @JvmOverloads constructor(
                     updateStateDescription()
                 }
                 listener?.onProgressChanged(this@MusicSlider, progressValue, fromUser)
+                if (!fromUser && progress != lastCommittedValue) {
+                    // Same as the Slider path below: playback moved on
+                    // from the last committed seek, so a later TalkBack
+                    // seek landing on that same value is a real seek
+                    // again, not the duplicate guarded against below.
+                    // Without this the Squiggly path kept the stale
+                    // value forever and silently ignored such seeks.
+                    lastCommittedValue = null
+                }
                 if (fromUser && !isTrackingTouch) {
                     // TalkBack scroll on the SeekBar, like the Slider
                     // below, fires no onStopTrackingTouch; commit it

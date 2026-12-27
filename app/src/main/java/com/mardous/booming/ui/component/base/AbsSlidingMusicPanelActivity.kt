@@ -300,7 +300,10 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
                 // (not this palette) drives a flip that comes due
                 // before the fragment's report, so this collector
                 // running first cannot flip the icons ahead of the
-                // reveal.
+                // reveal. The report carries the mode too and stores
+                // it with the palette, so whichever of the two runs
+                // first, palette and mode are never a mismatched
+                // pair (Peek's bar colors key off the mode).
                 Unit
             }
         }
@@ -1214,34 +1217,49 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
     }
 
     /**
-     * Called by the player fragment for every real enhanced scheme.
-     * [revealDuration] is non-zero only when a circular reveal actually
-     * started (or is still running), so the system-bar icon flip is
-     * delayed to sync with the circle only in that case; otherwise the
-     * icons flip immediately. [revealElapsed] is how much of that
-     * reveal has already run when a duplicate or same-song scheme is
-     * reported mid-reveal, so the flip stays due at the same moment
-     * of the original reveal instead of being pushed later on every
-     * report. The surface color is passed explicitly because this can
-     * run before the activity's own scheme collector.
+     * Called by the player fragment for every real scheme.
+     * [animDuration] is the surface animation's full duration
+     * (0 when the surface landed instantly), and
+     * [isCircularReveal] says explicitly whether that animation
+     * is a circular reveal that actually started (or is still
+     * running) or a plain surface crossfade — an enhanced mode
+     * whose reveal was ineligible (collapsed/dragging panel,
+     * stale scheme, throttled restart) crossfades, and guessing
+     * from the mode flipped its navigation icons at the reveal's
+     * 1/10 fraction while the old surface was still ~90% opaque
+     * behind them. [animElapsed] is how much of the animation
+     * has already run when a duplicate or same-song scheme is
+     * reported mid-animation, so the flip stays due at the same
+     * moment of the original animation instead of being pushed
+     * later on every report. The surface color and [mode] are
+     * passed explicitly and stored together because this can run
+     * before the activity's own scheme collector updates
+     * [schemeMode]: Peek's bar colors key off the mode, and a
+     * new palette read against the previous mode left its icons
+     * in the previous mode's colors until the next sync.
      */
     internal fun onEnhancedSchemeApplied(
         surfaceColor: Int,
-        revealDuration: Long,
-        revealElapsed: Long = 0L
+        mode: PlayerColorSchemeMode,
+        animDuration: Long,
+        animElapsed: Long = 0L,
+        isCircularReveal: Boolean = false
     ) {
         if (android.graphics.Color.alpha(surfaceColor) == 0) return
         paletteColor = surfaceColor
         hasPaletteColor = true
+        schemeMode = mode
         onPaletteColorChanged(
-            systemBarAnimDuration = revealDuration,
-            systemBarAnimElapsed = revealElapsed
+            systemBarAnimDuration = animDuration,
+            systemBarAnimElapsed = animElapsed,
+            isCircularReveal = isCircularReveal
         )
     }
 
     private fun onPaletteColorChanged(
         systemBarAnimDuration: Long = 0L,
-        systemBarAnimElapsed: Long = 0L
+        systemBarAnimElapsed: Long = 0L,
+        isCircularReveal: Boolean = false
     ) {
         // A newer scheme supersedes any appearance flip still waiting
         // for a previous reveal. Panel collapse/expand does not: the
@@ -1286,18 +1304,16 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
             // the device-verified ones.)
             val revealStartedAtMs =
                 SystemClock.uptimeMillis() - systemBarAnimElapsed
-            // A non-enhanced report is a surface crossfade, not a
-            // circle: the color behind both bars blends uniformly,
-            // so both flips belong at the crossfade midpoint.
-            // Using the reveal's 1/10 navigation fraction flipped
-            // those icons while the old surface was still ~90%
-            // opaque behind them. (An enhanced report can also be
-            // a crossfade when no reveal ran; the fragment does not
-            // distinguish that case, so enhanced keeps the
-            // device-verified reveal fractions.)
-            val mode = Preferences.getNowPlayingColorSchemeMode(nowPlayingScreen)
-            val isCrossfade = !mode.isEnhanced ||
-                nowPlayingScreen == NowPlayingScreen.FullCover
+            // A crossfade is not a circle: the color behind both
+            // bars blends uniformly, so both flips belong at the
+            // crossfade midpoint. Using the reveal's 1/10
+            // navigation fraction flipped those icons while the
+            // old surface was still ~90% opaque behind them. The
+            // fragment reports explicitly which one is running
+            // (an enhanced mode crossfades whenever its reveal
+            // was ineligible); only a real reveal keeps the
+            // device-verified reveal fractions below.
+            val isCrossfade = !isCircularReveal
             pendingNavigationBarLight = lightNavigationBar
             pendingNavigationBarFlipAtMs = revealStartedAtMs + when {
                 isCrossfade -> effectiveDuration / 2

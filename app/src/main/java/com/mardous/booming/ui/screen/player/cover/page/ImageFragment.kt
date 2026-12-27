@@ -116,8 +116,14 @@ class ImageFragment : Fragment() {
             crossfade(false)
             // Date in the key: a cover edited in place (same
             // song id) must not hit the old art in memory.
+            // Data/volume in the key too: the same id and date
+            // on another volume/path is a different file, and
+            // id+date alone served the previous file's art.
+            // Empty data/volume falls back to id+date.
             memoryCacheKey(
-                "nowplaying:song:${song.id}:${song.rawDateModified}"
+                "nowplaying:song:${song.id}:" +
+                    "${song.volumeName.orEmpty()}:${song.data}:" +
+                    "${song.rawDateModified}"
             )
             listener(
                 onError = { request, result ->
@@ -155,17 +161,34 @@ class ImageFragment : Fragment() {
     }
 
     /**
-     * Metadata for this page's song changed in place (same id):
-     * reload the cover and palette instead of keeping the old art
-     * until the page is recreated.
+     * Metadata for this page's song changed in place: reload the
+     * cover and palette instead of keeping the old art until the
+     * page is recreated. Identity is id + data + volume (this
+     * page's own check, like the pager's): a same-id entry from
+     * another volume/path is a different file. A missing path
+     * is unknown, not a wildcard: unless both sides carry the
+     * same non-empty path and volume, same-file cannot be
+     * proven and the cover reloads instead of keeping a
+     * possibly different file's art.
      */
     fun refreshSong(newSong: Song) {
         if (!::song.isInitialized) return
-        if (song.id == newSong.id &&
+        val oldVolume = song.volumeName.orEmpty()
+        val newVolume = newSong.volumeName.orEmpty()
+        val sameFile = song.id == newSong.id &&
+            song.data.isNotEmpty() &&
+            song.data == newSong.data &&
+            oldVolume == newVolume
+        val identityChanged = !sameFile
+        if (!identityChanged &&
             song.albumId == newSong.albumId &&
             song.rawDateModified == newSong.rawDateModified &&
             song.title == newSong.title
         ) {
+            // Proven same file with unchanged metadata: adopt
+            // the new song object without reloading art that
+            // was already loaded for this file.
+            song = newSong
             return
         }
         song = newSong

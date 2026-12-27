@@ -193,6 +193,10 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
     // naturally (instantly when the reveal is cancelled), over the
     // tint animation time still remaining at that point.
     private var pendingRevealSurfaceColor: Int? = null
+    // Mode of the scheme that pending color came from, reported
+    // with it when the reveal finishes so the activity never
+    // pairs the pending palette with the reveal scheme's mode.
+    private var pendingRevealSurfaceMode: PlayerColorSchemeMode? = null
     private var pendingSurfaceTintEndsAtMs: Long = 0L
     private var pendingSurfaceAnimatorScale: Float = 1f
     // Surface crossfade started at reveal finish, and the tint
@@ -856,7 +860,9 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
                     surfaceAnimEndsAtMs = 0L
                     surfaceAnimDurationMs = 0L
                     (activity as? AbsSlidingMusicPanelActivity)
-                        ?.onEnhancedSchemeApplied(scheme.surfaceColor, 0L)
+                        ?.onEnhancedSchemeApplied(
+                            scheme.surfaceColor, scheme.mode, 0L
+                        )
                 } else {
                     reportRunningSurfaceAnimation(scheme)
                 }
@@ -928,7 +934,9 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
                 lastSchemeQueueIndex = scheme.queueIndex
             }
             (activity as? AbsSlidingMusicPanelActivity)
-                ?.onEnhancedSchemeApplied(scheme.surfaceColor, 0L)
+                ?.onEnhancedSchemeApplied(
+                    scheme.surfaceColor, scheme.mode, 0L
+                )
             return null
         }
         // No reveal while the panel is collapsed/hidden or the view
@@ -1009,6 +1017,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             // crossfade to instead of finishing with the older
             // scheme's color.
             pendingRevealSurfaceColor = scheme.surfaceColor
+            pendingRevealSurfaceMode = scheme.mode
             pendingSurfaceTintEndsAtMs =
                 android.os.SystemClock.uptimeMillis() + effectiveDurationMs
             pendingSurfaceAnimatorScale = animatorScale
@@ -1129,6 +1138,11 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         colorAnimatorSet = tintAnimatorSet
         var reportDuration = 0L
         var reportElapsed = 0L
+        // Explicit reveal-vs-crossfade for the bar icon timing:
+        // an enhanced mode whose reveal was ineligible crossfades
+        // over the same duration, and the activity cannot tell
+        // the two apart from the mode alone.
+        var reportIsCircularReveal = false
         var revealFailed = false
         if (shouldReveal && revealTarget != null &&
             startCircularReveal(revealTarget.target as ViewGroup, scheme)
@@ -1137,6 +1151,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             // framework stretches the reveal by the system animator
             // duration scale, and the bar flips must stretch with it.
             reportDuration = effectiveDurationMs
+            reportIsCircularReveal = true
             revealDurationMs = effectiveDurationMs
             revealEndsAtMs =
                 android.os.SystemClock.uptimeMillis() + effectiveDurationMs
@@ -1161,6 +1176,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             // moments rather than drifting later on every report.
             reportDuration = revealDurationMs
             reportElapsed = runningElapsedMs(revealDurationMs, revealEndsAtMs)
+            reportIsCircularReveal = true
         } else if (!effectiveSuppress && surfaceCrossfades) {
             // No reveal, but the surface itself crossfades (style
             // switch, panel collapsed, no reveal target, and every
@@ -1190,7 +1206,11 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         }
         (activity as? AbsSlidingMusicPanelActivity)
             ?.onEnhancedSchemeApplied(
-                reportSurfaceColor, reportDuration, reportElapsed
+                reportSurfaceColor,
+                scheme.mode,
+                reportDuration,
+                reportElapsed,
+                reportIsCircularReveal
             )
         if (effectiveSuppress) {
             // Catch-up colors land instantly: start and immediately
@@ -1412,8 +1432,12 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
      */
     private fun reportRunningSurfaceAnimation(scheme: PlayerColorScheme) {
         val now = android.os.SystemClock.uptimeMillis()
+        // Only the running reveal keeps the reveal fractions;
+        // the surface/tint crossfades flip at their midpoint.
+        val isCircularReveal = revealAnimator != null &&
+            revealEndsAtMs > now
         val (duration, elapsed) = when {
-            revealAnimator != null && revealEndsAtMs > now ->
+            isCircularReveal ->
                 revealDurationMs to
                     runningElapsedMs(revealDurationMs, revealEndsAtMs)
             surfaceAnimator != null && surfaceAnimEndsAtMs > now ->
@@ -1424,7 +1448,10 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
             else -> 0L to 0L
         }
         (activity as? AbsSlidingMusicPanelActivity)
-            ?.onEnhancedSchemeApplied(scheme.surfaceColor, duration, elapsed)
+            ?.onEnhancedSchemeApplied(
+                scheme.surfaceColor, scheme.mode, duration, elapsed,
+                isCircularReveal
+            )
     }
 
     /**
@@ -1705,6 +1732,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         // have replaced this overlay.
         if (revealView !== overlay) return
         val pendingColor = pendingRevealSurfaceColor
+        val pendingMode = pendingRevealSurfaceMode
         val pendingTintEndsAtMs = pendingSurfaceTintEndsAtMs
         val pendingScale = pendingSurfaceAnimatorScale
         val landOnFinal = revealCancelLandsOnFinal
@@ -1716,6 +1744,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         val displayedOverlayColor =
             (overlay.background as? ColorDrawable)?.color
         pendingRevealSurfaceColor = null
+        pendingRevealSurfaceMode = null
         pendingSurfaceTintEndsAtMs = 0L
         container.removeView(overlay)
         revealClipStates.forEach { (group, clipChildren, clipToPadding) ->
@@ -1779,7 +1808,12 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         // flip in sync with it (the mid-reveal report deliberately
         // kept the reveal's own surface).
         (activity as? AbsSlidingMusicPanelActivity)
-            ?.onEnhancedSchemeApplied(pendingColor, crossfadeMs)
+            ?.onEnhancedSchemeApplied(
+                pendingColor,
+                pendingMode ?: scheme.mode,
+                crossfadeMs,
+                isCircularReveal = false
+            )
         val animator = ObjectAnimator.ofArgb(
             container, "backgroundColor", scheme.surfaceColor, pendingColor
         ).apply {
@@ -1821,6 +1855,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         revealEndsAtMs = 0L
         revealDurationMs = 0L
         pendingRevealSurfaceColor = null
+        pendingRevealSurfaceMode = null
         pendingSurfaceTintEndsAtMs = 0L
     }
 
@@ -1848,8 +1883,13 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
                     scale(Scale.FILL)
                     // Date in the key: a cover edited in place
                     // (same song id) must not hit the old art.
+                    // Path/volume too: same id + date on another
+                    // volume/path is a different file, and
+                    // id+date alone served its blurred art here.
                     memoryCacheKey(
-                        "nowplaying:song:${song.id}:${song.rawDateModified}"
+                        "nowplaying:blur:song:${song.id}:" +
+                            "${song.volumeName.orEmpty()}:${song.data}:" +
+                            "${song.rawDateModified}"
                     )
                     crossfade(1000)
                     transformations(BlurTransformation(
@@ -1919,6 +1959,7 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
         revealEndsAtMs = 0L
         revealDurationMs = 0L
         pendingRevealSurfaceColor = null
+        pendingRevealSurfaceMode = null
         pendingSurfaceTintEndsAtMs = 0L
         surfaceAnimEndsAtMs = 0L
         surfaceAnimDurationMs = 0L
