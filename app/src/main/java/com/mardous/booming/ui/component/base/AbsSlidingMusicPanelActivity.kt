@@ -106,7 +106,7 @@ import com.mardous.booming.util.NOW_PLAYING_SMALL_IMAGE
 import com.mardous.booming.util.ONBOARD_SHOWN
 import com.mardous.booming.util.PLAYER_BLUR_RADIUS
 import com.mardous.booming.util.Preferences
-import com.mardous.booming.util.SQUIGGLY_SEEK_BAR
+import com.mardous.booming.util.PROGRESS_BAR_STYLE
 import com.mardous.booming.util.SWIPE_DOWN_TO_DISMISS
 import com.mardous.booming.util.TAB_TITLES_MODE
 import com.mardous.booming.util.USE_FOLDER_ART
@@ -578,7 +578,7 @@ abstract class AbsSlidingMusicPanelActivity : AbsBaseActivity(),
 
             ADAPTIVE_CONTROLS -> miniPlayerFragment?.setupButtonStyle()
             ADD_EXTRA_CONTROLS -> miniPlayerFragment?.setupExtraControls()
-            SQUIGGLY_SEEK_BAR -> miniPlayerFragment?.setUpProgressStyle()
+            PROGRESS_BAR_STYLE -> miniPlayerFragment?.setUpProgressStyle()
 
             CAROUSEL_EFFECT,
             NOW_PLAYING_SMALL_IMAGE,

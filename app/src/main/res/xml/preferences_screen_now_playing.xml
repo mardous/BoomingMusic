@@ -168,14 +168,15 @@
         app:title="@string/display_header"
         app:layout="@layout/preference_category_title">
 
-        <SwitchPreferenceCompat
+        <ListPreference
             app:icon="@drawable/ic_squiggly_seekbar_24dp"
-            app:title="@string/squiggly_seek_bar_title"
-            app:summary="@string/squiggly_seek_bar_summary"
-            app:defaultValue="false"
+            app:title="@string/progress_bar_style_title"
+            app:entries="@array/pref_progress_bar_style_entries"
+            app:entryValues="@array/pref_progress_bar_style_values"
+            app:useSimpleSummaryProvider="true"
+            app:defaultValue="default"
             app:layout="@layout/list_item_view"
-            app:widgetLayout="@layout/preference_switch"
-            app:key="squiggly_seek_bar" />
+            app:key="progress_bar_style" />
 
         <SwitchPreferenceCompat
             app:iconSpaceReserved="true"

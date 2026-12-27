@@ -583,8 +583,8 @@
     <string name="now_playing_screen_title">Stil</string>
     <string name="open_on_play_title">Öppna vid uppspelning</string>
     <string name="open_on_play_summary">Expandera panelen Nu Spelas automatiskt efter att ha påbörjat en låt.</string>
-    <string name="squiggly_seek_bar_title">Snirkligt sökfält</string>
-    <string name="squiggly_seek_bar_summary">Aktiverar ett vågigt sökfält istället för det förvalda reglaget.</string>
+
+
     <string name="scrolling_text_title">Aktivera rullande text</string>
     <string name="scrolling_text_summary">Rullar låttitlar när de är för långa för textrutan. Kan använda något mer batteri.</string>
     <string name="extra_controls_title">Extra kontroller</string>

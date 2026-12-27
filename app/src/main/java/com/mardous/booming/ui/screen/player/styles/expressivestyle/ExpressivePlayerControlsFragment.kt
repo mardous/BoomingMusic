@@ -30,8 +30,8 @@ class ExpressivePlayerControlsFragment : AbsPlayerControlsFragment(R.layout.frag
     private var _binding: FragmentExpressivePlayerPlaybackControlsBinding? = null
     private val binding get() = _binding!!
 
-    override val musicSlider: MusicSlider
-        get() = binding.progressSlider
+    override val musicSlider: MusicSlider?
+        get() = _binding?.progressSlider
 
     override val songCurrentProgress: TextView
         get() = binding.songCurrentProgress
@@ -80,7 +80,7 @@ class ExpressivePlayerControlsFragment : AbsPlayerControlsFragment(R.layout.frag
         val oldOnSurfaceVariantColor = binding.songCurrentProgress.currentTextColor
         val oldButtonColor = binding.playPauseButton.backgroundTintList.defaultColor
         return listOfNotNull(
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, scheme.primaryColor),
+            binding.progressSlider.tintTarget(oldSliderColor, scheme.primaryColor),
             binding.songCurrentProgress.tintTarget(oldOnSurfaceVariantColor, scheme.onSurfaceVariantColor),
             binding.songTotalTime.tintTarget(oldOnSurfaceVariantColor, scheme.onSurfaceVariantColor),
             binding.playPauseButton.tintTarget(oldButtonColor, scheme.primaryColor),

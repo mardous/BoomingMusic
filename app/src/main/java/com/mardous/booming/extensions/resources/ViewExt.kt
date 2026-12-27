@@ -72,6 +72,7 @@ import com.mardous.booming.R
 import com.mardous.booming.extensions.dip
 import com.mardous.booming.extensions.resolveColor
 import com.mardous.booming.ui.component.views.MorphicIconButton
+import com.mardous.booming.ui.component.views.MusicSlider
 import com.mardous.booming.util.Preferences
 import com.skydoves.balloon.ArrowPositionRules
 import com.skydoves.balloon.Balloon
@@ -273,6 +274,10 @@ fun View.animateTintColor(
                 foregroundTintList = colorStateList
             } else when (this@animateTintColor) {
                 is Toolbar -> colorizeToolbar(animatedColor)
+                // Tint the MusicSlider itself, not its internal view, so a
+                // style change mid-animation swaps the internal view but
+                // the animation keeps colouring the current one.
+                is MusicSlider -> currentColor = animatedColor
                 is Slider -> applyColor(animatedColor)
                 is SeekBar -> applyColor(animatedColor)
                 is FloatingActionButton -> applyColor(animatedColor)

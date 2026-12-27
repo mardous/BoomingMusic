@@ -68,8 +68,8 @@ class FullCoverPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragm
     override val shuffleButton: MaterialButton
         get() = binding.shuffleButton
 
-    override val musicSlider: MusicSlider
-        get() = binding.progressSlider
+    override val musicSlider: MusicSlider?
+        get() = _binding?.progressSlider
 
     override val songCurrentProgress: TextView
         get() = binding.songCurrentProgress
@@ -160,7 +160,7 @@ class FullCoverPlayerControlsFragment : AbsPlayerControlsFragment(R.layout.fragm
 
         return listOfNotNull(
             binding.playPauseButton.tintTarget(oldPlayPauseColor, scheme.onSurfaceColor),
-            binding.progressSlider.progressView?.tintTarget(oldSliderColor, scheme.onSurfaceColor),
+            binding.progressSlider.tintTarget(oldSliderColor, scheme.onSurfaceColor),
             binding.menu.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.favorite.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
             binding.nextButton.iconButtonTintTarget(oldControlColor, scheme.onSurfaceColor),
