@@ -165,31 +165,29 @@ class ImageFragment : Fragment() {
      * cover and palette instead of keeping the old art until the
      * page is recreated. Identity is id + data + volume (this
      * page's own check, like the pager's): a same-id entry from
-     * another volume/path is a different file. An empty
-     * data/volume on one side cannot rule the entry out, unless
-     * both became known at once — then the art was loaded by
-     * bare id on the default volume and may be another file's.
+     * another volume/path is a different file. A missing path
+     * is unknown, not a wildcard: unless both sides carry the
+     * same non-empty path and volume, same-file cannot be
+     * proven and the cover reloads instead of keeping a
+     * possibly different file's art.
      */
     fun refreshSong(newSong: Song) {
         if (!::song.isInitialized) return
         val oldVolume = song.volumeName.orEmpty()
         val newVolume = newSong.volumeName.orEmpty()
-        val identityChanged = song.id != newSong.id ||
-            (song.data.isNotEmpty() && newSong.data.isNotEmpty() &&
-                song.data != newSong.data) ||
-            (oldVolume.isNotEmpty() && newVolume.isNotEmpty() &&
-                oldVolume != newVolume) ||
-            (song.data.isEmpty() && newSong.data.isNotEmpty() &&
-                oldVolume.isEmpty() && newVolume.isNotEmpty())
+        val sameFile = song.id == newSong.id &&
+            song.data.isNotEmpty() &&
+            song.data == newSong.data &&
+            oldVolume == newVolume
+        val identityChanged = !sameFile
         if (!identityChanged &&
             song.albumId == newSong.albumId &&
             song.rawDateModified == newSong.rawDateModified &&
             song.title == newSong.title
         ) {
-            // Same file, possibly with data/volume now known:
-            // adopt it so later identity checks and cache keys
-            // use the fuller identity, without reloading art
-            // that was already loaded for this file.
+            // Proven same file with unchanged metadata: adopt
+            // the new song object without reloading art that
+            // was already loaded for this file.
             song = newSong
             return
         }

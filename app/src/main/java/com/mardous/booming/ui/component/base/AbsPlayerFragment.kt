@@ -1883,8 +1883,13 @@ abstract class AbsPlayerFragment(@LayoutRes layoutRes: Int) : Fragment(layoutRes
                     scale(Scale.FILL)
                     // Date in the key: a cover edited in place
                     // (same song id) must not hit the old art.
+                    // Path/volume too: same id + date on another
+                    // volume/path is a different file, and
+                    // id+date alone served its blurred art here.
                     memoryCacheKey(
-                        "nowplaying:song:${song.id}:${song.rawDateModified}"
+                        "nowplaying:blur:song:${song.id}:" +
+                            "${song.volumeName.orEmpty()}:${song.data}:" +
+                            "${song.rawDateModified}"
                     )
                     crossfade(1000)
                     transformations(BlurTransformation(

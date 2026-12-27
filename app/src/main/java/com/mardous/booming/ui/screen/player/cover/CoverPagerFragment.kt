@@ -68,10 +68,11 @@ import org.koin.androidx.viewmodel.ext.android.activityViewModel
  * different volumes (and one file can be re-scanned under a
  * reused id), so id alone kept the previous file's artwork and
  * palette when the queue was replaced with a same-id entry.
- * An empty data/volume means that side does not know it, so it
- * cannot rule the entry out (id-only fallback, mirroring the
- * list screens' identity fix; kept separate here, no shared
- * helper).
+ * A missing path/volume is unknown, not a wildcard: it cannot
+ * prove two same-id entries are the same file, so it never
+ * matches (the page is recreated with its own artwork instead
+ * of inheriting a possibly different file's). Kept separate
+ * here, no shared helper.
  */
 internal data class CoverSongIdentity(
     val id: Long,
@@ -87,10 +88,9 @@ private fun coverIdentitiesMatch(
     second: CoverSongIdentity
 ): Boolean =
     first.id == second.id &&
-        (first.data.isEmpty() || second.data.isEmpty() ||
-            first.data == second.data) &&
-        (first.volume.isEmpty() || second.volume.isEmpty() ||
-            first.volume == second.volume)
+        first.data.isNotEmpty() &&
+        first.data == second.data &&
+        first.volume == second.volume
 
 @SuppressLint("ClickableViewAccessibility")
 class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
@@ -773,7 +773,10 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
         )
     }
 
-    fun coverIdentityMatches(
+    // Internal: CoverSongIdentity is internal, so a public
+    // function exposing it does not compile
+    // (EXPOSED_PARAMETER_TYPE). Callers are in this module.
+    internal fun coverIdentityMatches(
         position: Int,
         identity: CoverSongIdentity
     ): Boolean =
@@ -834,61 +837,27 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
         // was O(n^2) on the main thread and froze shuffle/reorder
         // with a 5-10k queue. Duplicates still match by occurrence
         // order via a per-identity queue of new positions.
+        // Exact identity only. Entries with a missing path are
+        // never matched by id alone: unknown identity cannot
+        // prove same file, so their page is recreated instead
+        // of inheriting a same-id different file's artwork.
         val newPositionsByIdentity =
             HashMap<CoverSongIdentity, ArrayDeque<Int>>()
         newDataSet.forEachIndexed { newPosition, song ->
-            newPositionsByIdentity.getOrPut(coverIdentityOf(song)) {
-                ArrayDeque()
-            }.addLast(newPosition)
+            val identity = coverIdentityOf(song)
+            if (identity.data.isNotEmpty()) {
+                newPositionsByIdentity.getOrPut(identity) {
+                    ArrayDeque()
+                }.addLast(newPosition)
+            }
         }
         val oldToNew = HashMap<Int, Int>()
-        val matchedNew = BooleanArray(newDataSet.size)
         dataSet.forEachIndexed { oldPosition, song ->
-            val candidates = newPositionsByIdentity[coverIdentityOf(song)]
+            val identity = coverIdentityOf(song)
+            if (identity.data.isEmpty()) return@forEachIndexed
+            val candidates = newPositionsByIdentity[identity]
             if (!candidates.isNullOrEmpty()) {
-                val newPosition = candidates.removeFirst()
-                oldToNew[oldPosition] = newPosition
-                matchedNew[newPosition] = true
-            }
-        }
-        // Fallback for entries whose data/volume is unknown on one
-        // side (empty data, no volume): they can still be the same
-        // file as an unmatched same-id entry. Exact matches above
-        // win first, so a fully-known different file never steals
-        // a page through this path.
-        val unmatchedNewById = HashMap<Long, MutableList<Int>>()
-        val idsWithUnknownField = HashSet<Long>()
-        newDataSet.forEachIndexed { newPosition, song ->
-            if (!matchedNew[newPosition]) {
-                unmatchedNewById.getOrPut(song.id) { mutableListOf() }
-                    .add(newPosition)
-                if (song.data.isEmpty() || song.volumeName.isNullOrEmpty()) {
-                    idsWithUnknownField.add(song.id)
-                }
-            }
-        }
-        dataSet.forEachIndexed { oldPosition, song ->
-            if (oldPosition in oldToNew) return@forEachIndexed
-            val oldIdentity = coverIdentityOf(song)
-            val oldHasUnknownField = oldIdentity.data.isEmpty() ||
-                oldIdentity.volume.isEmpty()
-            // Fully-known identities only match exactly (done
-            // above); scanning same-id candidates that are also
-            // fully known could never match and would be O(k^2)
-            // for a queue full of same-id entries.
-            if (!oldHasUnknownField && song.id !in idsWithUnknownField) {
-                return@forEachIndexed
-            }
-            val candidates = unmatchedNewById[song.id]
-                ?: return@forEachIndexed
-            val matchIndex = candidates.indexOfFirst { newPosition ->
-                coverIdentitiesMatch(
-                    oldIdentity,
-                    coverIdentityOf(newDataSet[newPosition])
-                )
-            }
-            if (matchIndex >= 0) {
-                oldToNew[oldPosition] = candidates.removeAt(matchIndex)
+                oldToNew[oldPosition] = candidates.removeFirst()
             }
         }
         // A pending palette receiver was registered for a position

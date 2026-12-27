@@ -85,6 +85,16 @@ class PlayerViewModel(
     private val shuffleManager = ShuffleManager()
     private var mediaController: MediaController? = null
 
+    // Player instance from the most recent listener callback
+    // (onEvents / onRepeatModeChanged). onMediaItemTransition
+    // carries no player, and mediaController can be null or the
+    // previous released instance around a reconnect, so repeat
+    // decisions read repeat mode / timeline from the callback
+    // player that actually transitioned. Cleared when the
+    // controller disconnects or is replaced.
+    private var callbackPlayer: Player? = null
+    private var callbackRepeatMode: Int? = null
+
     val queueFlow = queueStateHolder.queue
     val queue get() = queueFlow.value
     /** Queue + position as one atomic value (no stale-index window). */
@@ -340,6 +350,8 @@ class PlayerViewModel(
     }
 
     override fun onCleared() {
+        callbackPlayer = null
+        callbackRepeatMode = null
         progressObserver.stop()
         schemeJob?.cancel()
         schemeJob = null
@@ -347,6 +359,10 @@ class PlayerViewModel(
 
     fun setMediaController(mediaController: MediaController?) {
         if (this.mediaController == mediaController) return
+        // A replaced/disconnected controller invalidates the
+        // callback player captured from the old instance.
+        callbackPlayer = null
+        callbackRepeatMode = null
         this.mediaController = mediaController
         if (mediaController != null) {
             // Always re-sync from the new controller: keeping the old
@@ -403,7 +419,18 @@ class PlayerViewModel(
         } else null
     }
 
+    override fun onRepeatModeChanged(repeatMode: Int) {
+        // The callback carries the authoritative new mode even
+        // when mediaController is null/stale; remember it for
+        // the next repeat transition decision.
+        callbackRepeatMode = repeatMode
+    }
+
     override fun onEvents(player: Player, events: Player.Events) {
+        callbackPlayer = player
+        if (events.contains(Player.EVENT_REPEAT_MODE_CHANGED)) {
+            callbackRepeatMode = player.repeatMode
+        }
         val isPlayStateEvent = events.containsAny(
             Player.EVENT_PLAYBACK_STATE_CHANGED,
             Player.EVENT_IS_PLAYING_CHANGED,
@@ -483,13 +510,21 @@ class PlayerViewModel(
                 // bump on the current scheme would reveal the
                 // previous song's colors first, then reveal again
                 // when the new scheme arrives.
-                val controller = mediaController
+                // Read mode/timeline from the callback player,
+                // not mediaController: around a reconnect the
+                // controller reference can be null or the
+                // previous released instance, which lost or
+                // misjudged the repeat reveal. The repeat-mode
+                // callback value wins when present.
+                val controller = callbackPlayer ?: mediaController
+                val activeRepeatMode = callbackRepeatMode
+                    ?: controller?.repeatMode
                 val isSameEntryRestart = when {
                     controller == null -> null
-                    controller.repeatMode == Player.REPEAT_MODE_ONE -> true
-                    controller.repeatMode == Player.REPEAT_MODE_ALL &&
+                    activeRepeatMode == Player.REPEAT_MODE_ONE -> true
+                    activeRepeatMode == Player.REPEAT_MODE_ALL &&
                         controller.mediaItemCount == 1 -> true
-                    controller.repeatMode == Player.REPEAT_MODE_ALL &&
+                    activeRepeatMode == Player.REPEAT_MODE_ALL &&
                         controller.mediaItemCount > 1 -> false
                     // Repeat off (or an empty timeline) should not
                     // produce a REPEAT transition; the controller
@@ -928,10 +963,26 @@ class PlayerViewModel(
             // A newer tap superseded this request while converting.
             if (generation != openQueueGeneration.get()) return@launch
             // The captured controller may have been released and
-            // replaced while converting; applying to it would lose
-            // the queue (or play it on a dead session). Mirror
-            // openQueue and drop the request.
-            if (mediaController !== controller) return@launch
+            // replaced while converting; applying to it would
+            // lose the queue (or play it on a dead session), but
+            // dropping the request loses the user's shuffle tap.
+            // Retry once on the replacement controller, or keep
+            // it pending if currently disconnected (replayed by
+            // setMediaController on connect).
+            if (mediaController !== controller) {
+                if (mediaController != null) {
+                    openAndShuffleQueue(queue)
+                } else {
+                    pendingOpenQueue = PendingOpenQueue(
+                        queue = queue,
+                        position = 0,
+                        startPlaying = true,
+                        shuffleMode = OpenShuffleMode.On,
+                        shufflePlay = true
+                    )
+                }
+                return@launch
+            }
             if (mediaItems.isNotEmpty()) {
                 controller.shuffleModeEnabled = true
                 controller.setMediaItems(mediaItems, true)

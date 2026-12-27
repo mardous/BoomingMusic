@@ -28,7 +28,6 @@ import android.provider.DocumentsContract.Document
 import android.provider.MediaStore.Audio.AudioColumns
 import android.util.Log
 import androidx.collection.LruCache
-import androidx.core.content.edit
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.documentfile.provider.DocumentFile
 import com.mardous.booming.coil.CustomArtistImageManager
@@ -546,10 +545,53 @@ class BackupManager(
             return false
         }
         return withContext(Main) {
+        // Stage every preferences file first, commit none until
+        // the whole entry is known to succeed. Committing file
+        // by file left mixed settings when a later file failed
+        // (or nothing in the main file applied): earlier files
+        // already held restored values while the restore
+        // reported failure. Snapshots let a failed commit roll
+        // already-committed files back to their prior values.
+        class PlannedFile(
+            val sharedPrefs: android.content.SharedPreferences,
+            val snapshot: Map<String, Any?>,
+            val operations: List<android.content.SharedPreferences.Editor.() -> Unit>,
+            val removeKeys: List<String>
+        )
+
+        fun rollback(planned: List<PlannedFile>) {
+            for (file in planned) {
+                runCatching {
+                    val editor = file.sharedPrefs.edit()
+                    editor.clear()
+                    for ((key, value) in file.snapshot) {
+                        when (value) {
+                            is String -> editor.putString(key, value)
+                            is Int -> editor.putInt(key, value)
+                            is Long -> editor.putLong(key, value)
+                            is Float -> editor.putFloat(key, value)
+                            is Boolean -> editor.putBoolean(key, value)
+                            is Set<*> -> editor.putStringSet(
+                                key,
+                                value.filterIsInstance<String>().toSet()
+                            )
+                        }
+                    }
+                    editor.commit()
+                }.onFailure {
+                    Log.e(TAG, "Error rolling back settings restore", it)
+                }
+            }
+        }
+
+        val committedFiles = mutableListOf<PlannedFile>()
         try {
-            if (preferenceBackup.prefs.isNotEmpty()) {
+            if (preferenceBackup.prefs.isEmpty()) {
+                false
+            } else {
                 var appliedAny = false
                 var appliedMainSettings = false
+                val plannedFiles = mutableListOf<PlannedFile>()
                 for ((storedPreferenceName, contents) in preferenceBackup.prefs) {
                     // The main preferences file is named after the
                     // package that created the backup. Restoring
@@ -572,97 +614,132 @@ class BackupManager(
                     val modifiedKeys = mutableSetOf<String>()
                     var appliedInFile = false
                     val currentKeys = sharedPrefs.all.keys
-                    sharedPrefs.edit(commit = true) {
-                        for ((prefKey, prefValue, prefType) in contents) {
-                            if (prefKey.isEmpty()) continue
-                            if (prefKey == LyricsViewSettings.Key.SELECTED_CUSTOM_FONT) {
-                                if (!isValidFontPath(prefValue)) {
-                                    // Keep the currently saved font:
-                                    // mark the key retained so the
-                                    // cleanup below does not delete it
-                                    // just because the backed-up font
-                                    // is unusable on this device.
-                                    modifiedKeys.add(prefKey)
-                                    continue
-                                }
+                    val operations =
+                        mutableListOf<android.content.SharedPreferences.Editor.() -> Unit>()
+                    for ((prefKey, prefValue, prefType) in contents) {
+                        if (prefKey.isEmpty()) continue
+                        if (prefKey == LyricsViewSettings.Key.SELECTED_CUSTOM_FONT) {
+                            if (!isValidFontPath(prefValue)) {
+                                // Keep the currently saved font:
+                                // mark the key retained so the
+                                // cleanup below does not delete it
+                                // just because the backed-up font
+                                // is unusable on this device.
+                                modifiedKeys.add(prefKey)
+                                continue
                             }
-                            // A malformed value (hand-edited
-                            // backup) is skipped and the current
-                            // value kept, instead of aborting the
-                            // restore halfway through the file.
-                            val applied = when (prefType) {
-                                PreferenceContent.Type.String -> {
-                                    putString(prefKey, prefValue)
-                                    true
-                                }
+                        }
+                        // A malformed value (hand-edited backup)
+                        // is skipped and the current value kept,
+                        // instead of aborting the restore halfway
+                        // through the file. Values are validated
+                        // while staging, before any commit.
+                        val operation:
+                            (android.content.SharedPreferences.Editor.() -> Unit)? =
+                            when (prefType) {
+                                PreferenceContent.Type.String ->
+                                    ({ putString(prefKey, prefValue) })
                                 PreferenceContent.Type.Integer ->
-                                    prefValue.toIntOrNull()?.let {
-                                        putInt(prefKey, it)
-                                        true
-                                    } ?: false
+                                    prefValue.toIntOrNull()?.let { parsed ->
+                                        ({ putInt(prefKey, parsed) })
+                                    }
                                 PreferenceContent.Type.Long ->
-                                    prefValue.toLongOrNull()?.let {
-                                        putLong(prefKey, it)
-                                        true
-                                    } ?: false
+                                    prefValue.toLongOrNull()?.let { parsed ->
+                                        ({ putLong(prefKey, parsed) })
+                                    }
                                 PreferenceContent.Type.Float ->
                                     prefValue.toFloatOrNull()
-                                        ?.takeIf { it.isFinite() }?.let {
-                                            putFloat(prefKey, it)
-                                            true
-                                        } ?: false
+                                        ?.takeIf { it.isFinite() }?.let { parsed ->
+                                            ({ putFloat(prefKey, parsed) })
+                                        }
                                 PreferenceContent.Type.Boolean ->
-                                    prefValue.toBooleanStrictOrNull()?.let {
-                                        putBoolean(prefKey, it)
-                                        true
-                                    } ?: false
-                                PreferenceContent.Type.Set -> {
-                                    putStringSet(
-                                        prefKey, prefValue.split(",").toSet()
-                                    )
-                                    true
-                                }
+                                    prefValue.toBooleanStrictOrNull()?.let { parsed ->
+                                        ({ putBoolean(prefKey, parsed) })
+                                    }
+                                PreferenceContent.Type.Set ->
+                                    ({
+                                        putStringSet(
+                                            prefKey,
+                                            prefValue.split(",").toSet()
+                                        )
+                                    })
                             }
-                            if (applied) {
-                                appliedAny = true
-                                appliedInFile = true
-                                if (isMainSettings) {
-                                    appliedMainSettings = true
-                                }
-                            }
-                            // Mark even skipped keys as modified so
-                            // the cleanup below does not delete the
-                            // current value for a malformed entry.
-                            modifiedKeys.add(prefKey)
-                        }
-                        // Only a file where at least one entry
-                        // actually applied may delete keys absent
-                        // from the backup. An invalid-only entry
-                        // list (every value malformed / unusable)
-                        // must leave existing settings untouched
-                        // instead of wiping them and then reporting
-                        // failure. Per-file, so one file applying
-                        // cannot authorise wiping another file
-                        // where nothing applied.
-                        if (appliedInFile && currentKeys.isNotEmpty() &&
-                            modifiedKeys.isNotEmpty()
-                        ) {
-                            for (currentKey in currentKeys) {
-                                if (!modifiedKeys.contains(currentKey) &&
-                                    !currentKey.startsWith(STORAGE_GRANT_PREFIX)
-                                ) {
-                                    remove(currentKey)
-                                }
+                        if (operation != null) {
+                            operations.add(operation)
+                            appliedAny = true
+                            appliedInFile = true
+                            if (isMainSettings) {
+                                appliedMainSettings = true
                             }
                         }
+                        // Mark even skipped keys as modified so
+                        // the cleanup below does not delete the
+                        // current value for a malformed entry.
+                        modifiedKeys.add(prefKey)
                     }
+                    // Only a file where at least one entry
+                    // actually applied may delete keys absent
+                    // from the backup. An invalid-only entry
+                    // list (every value malformed / unusable)
+                    // must leave existing settings untouched
+                    // instead of wiping them and then reporting
+                    // failure. Per-file, so one file applying
+                    // cannot authorise wiping another file
+                    // where nothing applied.
+                    val removeKeys = if (appliedInFile &&
+                        currentKeys.isNotEmpty() &&
+                        modifiedKeys.isNotEmpty()
+                    ) {
+                        currentKeys.filter { currentKey ->
+                            !modifiedKeys.contains(currentKey) &&
+                                !currentKey.startsWith(STORAGE_GRANT_PREFIX)
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    plannedFiles.add(
+                        PlannedFile(
+                            sharedPrefs = sharedPrefs,
+                            snapshot = HashMap(sharedPrefs.all),
+                            operations = operations,
+                            removeKeys = removeKeys
+                        )
+                    )
                 }
                 // Report failure instead of silent success when
-                // nothing (or, for the main settings entry, no main
-                // setting) could actually be applied.
-                appliedAny && (packageInfo == null || appliedMainSettings)
-            } else false
+                // nothing (or, for the main settings entry, no
+                // main setting) could actually be applied. The
+                // staged plan is discarded untouched, so a
+                // failed restore leaves no mixed settings.
+                if (!appliedAny ||
+                    (packageInfo != null && !appliedMainSettings)
+                ) {
+                    false
+                } else {
+                    var commitFailed = false
+                    for (file in plannedFiles) {
+                        val editor = file.sharedPrefs.edit()
+                        file.operations.forEach { it(editor) }
+                        file.removeKeys.forEach { editor.remove(it) }
+                        if (editor.commit()) {
+                            committedFiles.add(file)
+                        } else {
+                            commitFailed = true
+                            break
+                        }
+                    }
+                    if (commitFailed) {
+                        rollback(committedFiles)
+                        false
+                    } else {
+                        true
+                    }
+                }
+            }
         } catch (e: Exception) {
+            // An exception mid-commit must not leave earlier
+            // files restored and later files untouched.
+            rollback(committedFiles)
             Log.e(TAG, "Error restoring settings", e)
             false
         }
