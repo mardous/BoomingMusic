@@ -145,6 +145,32 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
     // (and, with the old adapter replacement, blinked the current
     // cover out and back in) on every shuffle toggle.
     private var suppressPositionAnimation = false
+    // Genuine transition count (next/previous, auto-advance,
+    // repeat) at the last cover position this pager applied.
+    // A position move may only smooth-scroll when the count has
+    // changed since: a shuffle toggle / queue reorder moves the
+    // current song's visual position without a genuine
+    // transition, and if the suppress flag above was cleared
+    // early (pre-draw while the pager was still settling) that
+    // move used to slide like a next/previous. -1 until the
+    // first position is applied, which always jumps.
+    private var lastCoverTransitionCount = -1L
+    // Token + target for a position move held briefly to let a
+    // genuine transition register: the position emission can
+    // reach this collector before the controller callback that
+    // increments genuineTransitionCount, so an adjacent move
+    // with an unchanged count is rechecked after a short delay
+    // instead of jumping (which would eat the next/previous
+    // slide) or animating (which is the shuffle race). A newer
+    // queue/position emission or view destruction supersedes it.
+    private var pendingCoverMoveToken = 0L
+    private var pendingCoverMoveTarget = -1
+    // The user grabbed the pager while a cover move was held:
+    // its recheck will not move the pager, so the scroll-idle
+    // settle owns landing on the current page instead. Without
+    // a drag, idle must not pre-empt the recheck (rapid
+    // next/previous taps settle between slides).
+    private var pendingCoverMoveDragged = false
     // Depth of programmatic setCurrentItem calls currently on the
     // stack. ViewPager dispatches onPageSelected synchronously from
     // setCurrentItem, and that dispatch must never be mistaken for
@@ -280,6 +306,8 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                         // to the current song flashed covers on open.
                         suppressPositionAnimation = true
                         applyingQueueUpdate = true
+                        pendingCoverMoveToken++
+                        pendingCoverMoveTarget = -1
                         pager.adapter =
                             AlbumCoverPagerAdapter(parentFragmentManager, queue)
                         applyCurrentTransition()
@@ -304,6 +332,8 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                         // same reason (re-applying it relayouts pages).
                         suppressPositionAnimation = true
                         applyingQueueUpdate = true
+                        pendingCoverMoveToken++
+                        pendingCoverMoveTarget = -1
                         adapter.updateData(queue)
                     }
                     pager.doOnPreDraw {
@@ -324,21 +354,31 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                         if (target !in 0 until itemCount) {
                             return@doOnPreDraw
                         }
+                        if (pagerScrollState != ViewPager.SCROLL_STATE_IDLE) {
+                            // Dragging/settling: clearing the flags
+                            // here without moving let the position
+                            // emission that followed smooth-scroll
+                            // like a next/previous (the shuffle
+                            // toggle race). Keep them set; the
+                            // scroll-idle settle jumps to the
+                            // current page and clears them there.
+                            return@doOnPreDraw
+                        }
                         suppressPositionAnimation = false
                         applyingQueueUpdate = false
-                        if (pagerScrollState != ViewPager.SCROLL_STATE_DRAGGING) {
-                            if (pager.currentItem != target) {
-                                pager.setCurrentItemProgrammatically(target, false)
-                            }
-                            // Re-request the current page's scheme
-                            // without any chance of seeking: this is
-                            // a programmatic re-selection, not a swipe.
-                            programmaticSelectionDepth++
-                            try {
-                                onPageSelected(target)
-                            } finally {
-                                programmaticSelectionDepth--
-                            }
+                        lastCoverTransitionCount =
+                            playerViewModel.genuineTransitionCount
+                        if (pager.currentItem != target) {
+                            pager.setCurrentItemProgrammatically(target, false)
+                        }
+                        // Re-request the current page's scheme
+                        // without any chance of seeking: this is
+                        // a programmatic re-selection, not a swipe.
+                        programmaticSelectionDepth++
+                        try {
+                            onPageSelected(target)
+                        } finally {
+                            programmaticSelectionDepth--
                         }
                     }
                 }
@@ -355,9 +395,19 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                         adapter.hasSameSongs(playerViewModel.queue)
                     ) {
                         // Valid target already showing: release the
-                        // suppress flags kept for it.
-                        suppressPositionAnimation = false
-                        applyingQueueUpdate = false
+                        // suppress flags kept for it, unless the
+                        // pager is still dragging/settling — clearing
+                        // them mid-scroll let a following shuffle
+                        // position emission slide like a song change.
+                        // The scroll-idle settle clears them instead.
+                        lastCoverTransitionCount =
+                            playerViewModel.genuineTransitionCount
+                        pendingCoverMoveToken++
+                        pendingCoverMoveTarget = -1
+                        if (pagerScrollState == ViewPager.SCROLL_STATE_IDLE) {
+                            suppressPositionAnimation = false
+                            applyingQueueUpdate = false
+                        }
                     }
                     if (adapter != null &&
                         position.current in 0 until itemCount &&
@@ -377,6 +427,15 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                             // collector jumps to the right page.
                             return@let
                         }
+                        if ((suppressPositionAnimation || applyingQueueUpdate) &&
+                            pagerScrollState != ViewPager.SCROLL_STATE_IDLE
+                        ) {
+                            // Queue change landing mid-drag/settle:
+                            // do not yank the pager or clear the
+                            // flags here. The scroll-idle settle
+                            // jumps to the current page.
+                            return@let
+                        }
                         val sameSong = adapter.hasSameCoverIdentity(
                             pager.currentItem, position.current
                         )
@@ -387,14 +446,86 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                         val distance = kotlin.math.abs(
                             position.current - pager.currentItem
                         )
-                        val animate = !suppressPositionAnimation &&
+                        // Only a genuine transition (next/previous,
+                        // auto-advance, repeat wrap) may slide the
+                        // cover. A shuffle toggle / reorder moves
+                        // the position without one, so it jumps even
+                        // if the suppress flag was cleared early.
+                        val genuineChanged = lastCoverTransitionCount != -1L &&
+                            playerViewModel.genuineTransitionCount !=
+                            lastCoverTransitionCount
+                        val couldAnimate = !suppressPositionAnimation &&
                             !sameSong && distance <= 2 &&
                             pagerScrollState != ViewPager.SCROLL_STATE_DRAGGING
-                        pager.setCurrentItemProgrammatically(position.current, animate)
+                        if (couldAnimate && !genuineChanged &&
+                            lastCoverTransitionCount != -1L
+                        ) {
+                            // The position emission can beat the
+                            // controller callback that counts the
+                            // genuine transition. Hold the move
+                            // briefly and recheck: animate only if
+                            // the count has changed by then, jump
+                            // otherwise (shuffle/reorder race).
+                            val token = ++pendingCoverMoveToken
+                            val target = position.current
+                            pendingCoverMoveTarget = target
+                            pendingCoverMoveDragged = false
+                            pager.postDelayed({
+                                if (token != pendingCoverMoveToken ||
+                                    _binding?.viewPager !== pager
+                                ) {
+                                    return@postDelayed
+                                }
+                                pendingCoverMoveTarget = -1
+                                val currentAdapter =
+                                    pager.adapter as? AlbumCoverPagerAdapter
+                                        ?: return@postDelayed
+                                if (playerViewModel.position.current != target ||
+                                    pager.currentItem == target ||
+                                    target !in 0 until currentAdapter.count ||
+                                    !currentAdapter.hasSameSongs(
+                                        playerViewModel.queue
+                                    ) ||
+                                    pagerScrollState ==
+                                    ViewPager.SCROLL_STATE_DRAGGING
+                                ) {
+                                    // Superseded, already there, or
+                                    // the user grabbed the pager: the
+                                    // scroll-idle settle / next
+                                    // emission owns the position now.
+                                    return@postDelayed
+                                }
+                                val animate =
+                                    playerViewModel.genuineTransitionCount !=
+                                        lastCoverTransitionCount &&
+                                        !suppressPositionAnimation &&
+                                        !currentAdapter.hasSameCoverIdentity(
+                                            pager.currentItem, target
+                                        ) &&
+                                        kotlin.math.abs(
+                                            target - pager.currentItem
+                                        ) <= 2
+                                pager.setCurrentItemProgrammatically(
+                                    target, animate
+                                )
+                                lastCoverTransitionCount =
+                                    playerViewModel.genuineTransitionCount
+                                suppressPositionAnimation = false
+                                applyingQueueUpdate = false
+                            }, COVER_MOVE_RECHECK_MS)
+                            return@let
+                        }
+                        pendingCoverMoveToken++
+                        pendingCoverMoveTarget = -1
+                        pager.setCurrentItemProgrammatically(
+                            position.current, couldAnimate && genuineChanged
+                        )
                         // A valid target has now been applied; the
                         // suppress flag kept for it (see the queue
                         // collector) must not eat the next genuine
                         // swipe animation.
+                        lastCoverTransitionCount =
+                            playerViewModel.genuineTransitionCount
                         suppressPositionAnimation = false
                         applyingQueueUpdate = false
                     }
@@ -492,6 +623,47 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
     override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {}
     override fun onPageScrollStateChanged(state: Int) {
         pagerScrollState = state
+        if (state == ViewPager.SCROLL_STATE_DRAGGING &&
+            pendingCoverMoveTarget != -1
+        ) {
+            pendingCoverMoveDragged = true
+        }
+        if (state != ViewPager.SCROLL_STATE_IDLE) return
+        // A queue change (shuffle toggle / reorder) that landed
+        // while dragging/settling kept the suppress flags set
+        // instead of clearing them mid-scroll; now that the
+        // pager is idle, jump straight to the current page —
+        // never slide — and release the flags. A held cover
+        // move whose target is still current settles the same
+        // way (the user grabbed the pager during its recheck).
+        val pager = _binding?.viewPager ?: return
+        val adapter = pager.adapter as? AlbumCoverPagerAdapter ?: return
+        val target = playerViewModel.position.current
+        if (target !in 0 until adapter.count ||
+            !adapter.hasSameSongs(playerViewModel.queue)
+        ) {
+            return
+        }
+        if (!suppressPositionAnimation && !applyingQueueUpdate &&
+            !(pendingCoverMoveDragged && pendingCoverMoveTarget == target)
+        ) {
+            return
+        }
+        pendingCoverMoveToken++
+        pendingCoverMoveTarget = -1
+        pendingCoverMoveDragged = false
+        suppressPositionAnimation = false
+        applyingQueueUpdate = false
+        lastCoverTransitionCount = playerViewModel.genuineTransitionCount
+        if (pager.currentItem != target) {
+            pager.setCurrentItemProgrammatically(target, false)
+        }
+        programmaticSelectionDepth++
+        try {
+            onPageSelected(target)
+        } finally {
+            programmaticSelectionDepth--
+        }
     }
     override fun onPageSelected(position: Int) {
         currentPosition = position
@@ -556,6 +728,10 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
         callbacks = null
         currentPosition = -1
         suppressPositionAnimation = false
+        lastCoverTransitionCount = -1L
+        pendingCoverMoveToken++
+        pendingCoverMoveTarget = -1
+        pagerScrollState = ViewPager.SCROLL_STATE_IDLE
         programmaticSelectionDepth = 0
         applyingQueueUpdate = false
         _binding?.viewPager?.let { pager ->
@@ -740,6 +916,13 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
 
     companion object {
         const val TAG = "PlayerAlbumCoverFragment"
+
+        // How long an adjacent cover move with no genuine
+        // transition counted yet waits before deciding between
+        // sliding (genuine next/previous whose controller
+        // callback lagged the position emission) and jumping
+        // (shuffle toggle / reorder race).
+        private const val COVER_MOVE_RECHECK_MS = 50L
     }
 }
 

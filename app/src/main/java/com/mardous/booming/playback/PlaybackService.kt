@@ -137,6 +137,12 @@ class PlaybackService :
     private val queueStateHolder: QueueStateHolder by inject()
     private val isInTimelineUpdate = AtomicBoolean(false)
     private var generateQueueJob: Job? = null
+    // Monotonic token for queue builds: cancelling the previous
+    // job does not stop a snapshot already past its IO hop from
+    // submitting, so a stale order/position could briefly land
+    // after a newer shuffle toggle / next. Only the latest
+    // generation may submit.
+    private var queueBuildGeneration = 0L
 
     private val libraryProvider = LibraryProvider(repository)
     private val songPlayCountHelper = SongPlayCountHelper()
@@ -1003,6 +1009,7 @@ class PlaybackService :
     ) {
         if (isInTimelineUpdate.load()) return
 
+        val generation = ++queueBuildGeneration
         generateQueueJob?.cancel()
         generateQueueJob = serviceScope.launch {
             delay(QUEUE_DEBOUNCE.milliseconds)
@@ -1030,6 +1037,13 @@ class PlaybackService :
 
             val missingIds = missingMediaItems.mapTo(mutableSetOf()) { it.mediaId }
             withContext(Main) {
+                if (generation != queueBuildGeneration) {
+                    // A newer queue build superseded this snapshot
+                    // while it was resolving songs: submitting it
+                    // would briefly restore the old order/position
+                    // (cover/title flicker, possible slide).
+                    return@withContext
+                }
                 if (missingIds.isNotEmpty() &&
                     isInTimelineUpdate.compareAndSet(false, newValue = true)) {
                     player.removeMediaItemsById(missingIds)
