@@ -29,7 +29,6 @@
 
 - [✨ Key Features](#-key-features)
 - [📸 Screenshots](#-screenshots)
-- [🧩 Roadmap](#-roadmap)
 - [🤝 Contributing](#-contributing)
 - [💖 Support Development](#-support-development)
 - [🔗 Useful Links](#-useful-links)

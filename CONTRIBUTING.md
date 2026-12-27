@@ -43,10 +43,12 @@ We greatly value the work done by human developers. While we are not entirely op
 - If you used an AI agent (Gemini, Claude, ChatGPT, etc.) to assist in your contribution, you **must** disclose it in the Pull Request using our [PR template](.github/pull_request_template.md).
 - Disclosure is mandatory and helps reviewers understand where and how AI assistance was utilized. Undisclosed AI-generated contributions will likely be detected during review and are subject to immediate rejection.
 
-### 4. UI Contribution Freeze
+### 4. Contribution Freeze
 > [!WARNING]
-> We are currently migrating the entire UI to **Jetpack Compose**.
-> To prevent merge conflicts, we are **not accepting** PRs that modify, redesign, or add new UI features at this time. Bug fixes for core logic and internal improvements are still highly encouraged!
+> At this moment, we are not accepting new pull requests, as development is focused on version 2.0 and the 1.x branch has been declared *feature-complete*.
+>
+> If you are interested in fixing a critical bug that you believe needs to be addressed, please open an [issue](https://github.com/mardous/BoomingMusic/issues)
+first so it can be discussed. If it concerns a security vulnerability, please contact us directly at [support@boomingmusic.org](mailto:support@boomingmusic.org).
 
 ### 5. Verification
 Ensure your code builds correctly using:
