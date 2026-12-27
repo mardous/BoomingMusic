@@ -52,6 +52,7 @@ import com.mardous.booming.extensions.isTablet
 import com.mardous.booming.extensions.launchAndRepeatWithViewLifecycle
 import com.mardous.booming.extensions.media.displayArtistName
 import com.mardous.booming.extensions.resolveColor
+import com.mardous.booming.extensions.systemContrast
 import com.mardous.booming.extensions.resources.*
 import com.mardous.booming.ui.component.base.SkipButtonTouchHandler
 import com.mardous.booming.ui.component.base.SkipButtonTouchHandler.Companion.DIRECTION_NEXT
@@ -115,7 +116,12 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // on-surface). Every other mode restores the layout
     // defaults captured here, so Blur / Simple Color /
     // App Theme look exactly as before.
-    private var defaultControlTint: ColorStateList? = null
+    // Each button's own layout tint, captured and
+    // restored independently: they are not guaranteed
+    // to share one tint.
+    private var defaultPreviousTint: ColorStateList? = null
+    private var defaultNextTint: ColorStateList? = null
+    private var defaultPlayPauseTint: ColorStateList? = null
     private var defaultRingColor: Int? = null
     private var defaultRingTrackColor: Int? = null
     private var controlsPending = false
@@ -184,9 +190,13 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             titleColorCache.remove(eldest)
         }
     }
-    private val precomputingKeys = mutableSetOf<TitleColorCacheKey>()
+    // Dedupe key includes the style: a style change
+    // during an in-flight precompute must start its own
+    // job for the new style's control mapping instead
+    // of being skipped as a duplicate.
+    private val precomputingKeys = mutableSetOf<ControlColorCacheKey>()
     private val precomputeJobs =
-        mutableMapOf<TitleColorCacheKey, Job>()
+        mutableMapOf<ControlColorCacheKey, Job>()
     // Palette extraction is CPU work; cap it so neighbour
     // precompute does not compete with the player's own scheme
     // generation.
@@ -206,7 +216,11 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val mode: PlayerColorScheme.Mode,
         val background: Int,
         val rawDateModified: Long,
-        val isNightMode: Boolean
+        val isNightMode: Boolean,
+        // Scheme colors are generated with the system
+        // contrast setting, so cached colors from another
+        // contrast value must not be reused.
+        val systemContrast: Float
     )
 
     private data class ControlColorCacheKey(
@@ -248,7 +262,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         // Captured before any title color is applied, so an empty
         // queue can restore the layout's own title color.
         defaultTitleColor = binding.songTitle.currentTextColor
-        defaultControlTint = binding.actionNext.iconTint
+        defaultPreviousTint = binding.actionPrevious.iconTint
+        defaultNextTint = binding.actionNext.iconTint
+        defaultPlayPauseTint = binding.actionPlayPause.iconTint
         defaultRingColor = binding.progressBar.indicatorColor.firstOrNull()
         defaultRingTrackColor = binding.progressBar.trackColor
         controlsPending = false
@@ -360,7 +376,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                     it.songId in editedIds
                 }
                 cancelStalePrecomputeJobs {
-                    it.songId in editedIds
+                    it.titleKey.songId in editedIds
                 }
                 val editedCurrent =
                     playerViewModel.currentSong.id in songIds ||
@@ -596,14 +612,13 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val cacheKey = TitleColorCacheKey(
             song.id, song.data, song.volumeName,
             preferredMode, background,
-            song.rawDateModified, requireContext().isNightMode
+            song.rawDateModified, requireContext().isNightMode,
+            requireContext().systemContrast
         )
         val resolvedColor = resolveTitleColor(
-            scheme, song.id, preferredMode, background
+            scheme, song, preferredMode, background
         )
-        if (resolvedColor != null &&
-            scheme.mode == preferredMode && scheme.songId == song.id
-        ) {
+        if (resolvedColor != null) {
             storeMiniTitleColor(
                 cacheKey, resolvedColor, song.id
             )
@@ -659,12 +674,13 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             TitleColorCacheKey(
                 song.id, song.data, song.volumeName,
                 preferredMode, background,
-                song.rawDateModified, requireContext().isNightMode
+                song.rawDateModified, requireContext().isNightMode,
+                requireContext().systemContrast
             ),
             style
         )
         val resolved = resolveControlColors(
-            scheme, song.id, preferredMode, style, background
+            scheme, song, preferredMode, style, background
         )
         if (resolved != null) {
             storeControlColor(cacheKey, resolved, song.id)
@@ -705,13 +721,19 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
      */
     private fun resolveControlColors(
         scheme: PlayerColorScheme,
-        songId: Long,
+        song: Song,
         preferredMode: PlayerColorScheme.Mode,
         style: NowPlayingScreen,
         background: Int
     ): MiniControlColors? {
+        // File identity, not just id: the same MediaStore
+        // id on another volume/path is a different file,
+        // and its stale scheme must neither paint nor be
+        // cached under this file's identity.
         if (scheme.mode != preferredMode ||
-            scheme.songId != songId
+            scheme.songId != song.id ||
+            scheme.songDataPath != song.data ||
+            scheme.songVolumeName != song.volumeName
         ) {
             return null
         }
@@ -940,10 +962,14 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
 
     private fun restoreDefaultControlColors() {
         val currentBinding = _binding ?: return
-        defaultControlTint?.let { tint ->
-            currentBinding.actionPrevious.iconTint = tint
-            currentBinding.actionNext.iconTint = tint
-            currentBinding.actionPlayPause.iconTint = tint
+        defaultPreviousTint?.let {
+            currentBinding.actionPrevious.iconTint = it
+        }
+        defaultNextTint?.let {
+            currentBinding.actionNext.iconTint = it
+        }
+        defaultPlayPauseTint?.let {
+            currentBinding.actionPlayPause.iconTint = it
         }
         defaultRingColor?.let {
             currentBinding.progressBar.setIndicatorColor(it)
@@ -963,7 +989,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
      */
     private fun resolveTitleColor(
         scheme: PlayerColorScheme,
-        songId: Long,
+        song: Song,
         preferredMode: PlayerColorScheme.Mode,
         background: Int
     ): Int? {
@@ -974,7 +1000,11 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             PlayerColorScheme.Mode.VibrantColorEnhanced -> scheme.onSurfaceColor
             else -> return FALLBACK_BLUE
         }
-        if (scheme.mode != preferredMode || scheme.songId != songId) return null
+        if (scheme.mode != preferredMode ||
+            scheme.songId != song.id ||
+            scheme.songDataPath != song.data ||
+            scheme.songVolumeName != song.volumeName
+        ) return null
         val usable = raw != 0 && Color.alpha(raw) != 0
         // Exact fallback blue, matching the other blue paths;
         // only real scheme colors go through contrast adjustment.
@@ -1091,8 +1121,10 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         // neighbour again; the job's finally is identity-checked
         // so it cannot remove a newer job's entry.
         val obsoleteKeys = precomputeJobs.keys.filter {
-            Triple(it.songId, it.dataPath, it.volumeName) !in
-                seenIdentities
+            Triple(
+                it.titleKey.songId, it.titleKey.dataPath,
+                it.titleKey.volumeName
+            ) !in seenIdentities
         }
         for (key in obsoleteKeys) {
             precomputeJobs.remove(key)?.cancel()
@@ -1127,7 +1159,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // This fragment's own copy, like the rest of its
     // title-color code.
     private fun cancelStalePrecomputeJobs(
-        isStale: (TitleColorCacheKey) -> Boolean
+        isStale: (ControlColorCacheKey) -> Boolean
     ) {
         val staleKeys = precomputeJobs.keys.filter(isStale)
         for (key in staleKeys) {
@@ -1162,21 +1194,24 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             return
         }
         if (context == null) {
-            cancelStalePrecomputeJobs { it.mode != mode }
+            cancelStalePrecomputeJobs { it.titleKey.mode != mode }
             return
         }
         val background = titleBackgroundColor()
         val isNightMode = requireContext().isNightMode
+        val systemContrast = requireContext().systemContrast
         cancelStalePrecomputeJobs { key ->
-            key.mode != mode ||
-                key.background != background ||
-                key.isNightMode != isNightMode
+            key.titleKey.mode != mode ||
+                key.titleKey.background != background ||
+                key.titleKey.isNightMode != isNightMode ||
+                key.titleKey.systemContrast != systemContrast ||
+                key.style != style
         }
         if (song.id == -1L || _binding == null) return
         val cacheKey = TitleColorCacheKey(
             song.id, song.data, song.volumeName,
             mode, background,
-            song.rawDateModified, isNightMode
+            song.rawDateModified, isNightMode, systemContrast
         )
         val controlCacheKey = ControlColorCacheKey(cacheKey, style)
         if (cacheKey in titleColorCache &&
@@ -1208,7 +1243,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                     song.id == playerViewModel.currentSong.id &&
                     song.data == playerViewModel.currentSong.data &&
                     song.volumeName ==
-                    playerViewModel.currentSong.volumeName
+                    playerViewModel.currentSong.volumeName &&
+                    song.rawDateModified ==
+                    playerViewModel.currentSong.rawDateModified
                 ) {
                     if (currentBinding.songTitle.currentTextColor ==
                         defaultTitleColor
@@ -1225,7 +1262,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                 return
             }
         }
-        if (!precomputingKeys.add(cacheKey)) {
+        if (!precomputingKeys.add(controlCacheKey)) {
             return
         }
         // Activity context, not application: scheme generation
@@ -1358,15 +1395,15 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                 // Identity-checked: an obsolete job cancelled by
                 // a newer neighbour set must not remove the
                 // dedupe entry of a job started after it.
-                if (precomputeJobs[cacheKey] ===
+                if (precomputeJobs[controlCacheKey] ===
                     currentCoroutineContext()[Job]
                 ) {
-                    precomputeJobs.remove(cacheKey)
-                    precomputingKeys.remove(cacheKey)
+                    precomputeJobs.remove(controlCacheKey)
+                    precomputingKeys.remove(controlCacheKey)
                 }
             }
         }
-        precomputeJobs[cacheKey] = job
+        precomputeJobs[controlCacheKey] = job
         job.start()
     }
 
@@ -1402,15 +1439,19 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         // the precomputed color is identical to the scheme color
         // that replaces it (no subtle shift on scheme arrival).
         val scheme = PlayerColorScheme.autoColorScheme(context, palette, mode)
-            .copy(songId = song.id)
+            .copy(
+                songId = song.id,
+                songDataPath = song.data,
+                songVolumeName = song.volumeName
+            )
         val titleColor = resolveTitleColor(
-            scheme, song.id, mode, background
+            scheme, song, mode, background
         ) ?: return null
         // Per-element main-player colors from the same
         // generated scheme and style mapping, with the
         // same 3.0 contrast guard as the live path.
         val controlColors = resolveControlColors(
-            scheme, song.id, mode, style, background
+            scheme, song, mode, style, background
         )
         return Triple(
             titleColor, controlColors,

@@ -221,6 +221,8 @@ class PlayerViewModel(
     private data class SchemeRequestKey(
         val mode: PlayerColorSchemeMode,
         val songId: Long,
+        val songDataPath: String,
+        val songVolumeName: String?,
         val queueIndex: Int,
         val backgroundColor: Int,
         val primaryColor: Int,
@@ -1274,9 +1276,20 @@ class PlayerViewModel(
             ?: currentSong.id
         val taggedQueueIndex = queueIndex.takeIf { it != -1 }
             ?: currentPosition.getIndexForPosition(currentPosition.current)
+        // File identity for the tagged entry: ids repeat
+        // across volumes, so consumers keying colors by
+        // file need path + volume on the scheme itself.
+        val taggedSong = queue.getOrNull(currentPosition.current)
+            ?.takeIf { it.id == taggedSongId }
+            ?: currentSong.takeIf { it.id == taggedSongId }
+            ?: queue.firstOrNull { it.id == taggedSongId }
+        val taggedDataPath = taggedSong?.data ?: ""
+        val taggedVolumeName = taggedSong?.volumeName
         val requestKey = SchemeRequestKey(
             mode = mode,
             songId = taggedSongId,
+            songDataPath = taggedDataPath,
+            songVolumeName = taggedVolumeName,
             queueIndex = taggedQueueIndex,
             // AppTheme colors do not read the palette at all.
             backgroundColor = if (mode == PlayerColorSchemeMode.AppTheme) 0
@@ -1324,20 +1337,28 @@ class PlayerViewModel(
                 lastKey != null &&
                 requestKey.copy(
                     songId = lastKey.songId,
+                    songDataPath = lastKey.songDataPath,
+                    songVolumeName = lastKey.songVolumeName,
                     queueIndex = lastKey.queueIndex
                 ) == lastKey &&
                 existingScheme != PlayerColorScheme.Unspecified &&
                 existingScheme.mode == lastKey.mode &&
                 existingScheme.songId == lastKey.songId &&
+                existingScheme.songDataPath == lastKey.songDataPath &&
+                existingScheme.songVolumeName == lastKey.songVolumeName &&
                 existingScheme.queueIndex == lastKey.queueIndex
             ) {
                 lastSchemeRequestKey = requestKey
                 if (existingScheme.songId != taggedSongId ||
+                    existingScheme.songDataPath != taggedDataPath ||
+                    existingScheme.songVolumeName != taggedVolumeName ||
                     existingScheme.queueIndex != taggedQueueIndex ||
                     existingScheme.revealNonce != revealNonceCounter
                 ) {
                     _colorScheme.value = existingScheme.copy(
                         songId = taggedSongId,
+                        songDataPath = taggedDataPath,
+                        songVolumeName = taggedVolumeName,
                         queueIndex = taggedQueueIndex,
                         revealNonce = revealNonceCounter
                     )
@@ -1357,6 +1378,8 @@ class PlayerViewModel(
                         existing != PlayerColorScheme.Unspecified &&
                         existing.mode == mode &&
                         existing.songId == taggedSongId &&
+                        existing.songDataPath == taggedDataPath &&
+                        existing.songVolumeName == taggedVolumeName &&
                         existing.queueIndex == taggedQueueIndex &&
                         existing.revealNonce == revealNonceCounter -> return
                     // Published, but a restart/queue-replace bump is
@@ -1366,6 +1389,8 @@ class PlayerViewModel(
                         existing != PlayerColorScheme.Unspecified &&
                         existing.mode == mode &&
                         existing.songId == taggedSongId &&
+                        existing.songDataPath == taggedDataPath &&
+                        existing.songVolumeName == taggedVolumeName &&
                         existing.queueIndex == taggedQueueIndex -> {
                         _colorScheme.value =
                             existing.copy(revealNonce = revealNonceCounter)
@@ -1385,7 +1410,9 @@ class PlayerViewModel(
             schemeJob = viewModelScope.launch(Dispatchers.Default) {
                 try {
                     generateScheme(
-                        context, mode, color, taggedSongId, taggedQueueIndex, generation
+                        context, mode, color, taggedSongId,
+                        taggedDataPath, taggedVolumeName,
+                        taggedQueueIndex, generation
                     )
                 } finally {
                     // A completed job retained the captured Activity
@@ -1406,6 +1433,8 @@ class PlayerViewModel(
         mode: PlayerColorScheme.Mode,
         color: PaletteColor,
         songId: Long,
+        songDataPath: String,
+        songVolumeName: String?,
         queueIndex: Int,
         generation: Long,
         retryCount: Int = 0
@@ -1434,11 +1463,15 @@ class PlayerViewModel(
                 // counter, carrying any restart bump that landed
                 // while this request was in flight.
                 if (songId != existing.songId ||
+                    songDataPath != existing.songDataPath ||
+                    songVolumeName != existing.songVolumeName ||
                     queueIndex != existing.queueIndex ||
                     existing.revealNonce != revealNonceCounter
                 ) {
                     _colorScheme.value = existing.copy(
                         songId = songId,
+                        songDataPath = songDataPath,
+                        songVolumeName = songVolumeName,
                         queueIndex = queueIndex,
                         revealNonce = revealNonceCounter
                     )
@@ -1500,7 +1533,8 @@ class PlayerViewModel(
                 }
                 if (stillLatest) {
                     generateScheme(
-                        context, mode, color, songId, queueIndex,
+                        context, mode, color, songId,
+                        songDataPath, songVolumeName, queueIndex,
                         generation, retryCount = 1
                     )
                     return
@@ -1535,6 +1569,8 @@ class PlayerViewModel(
                 lastSchemeRequestPublished = true
                 _colorScheme.value = scheme.copy(
                     songId = songId,
+                    songDataPath = songDataPath,
+                    songVolumeName = songVolumeName,
                     queueIndex = queueIndex,
                     revealNonce = revealNonceCounter
                 )
