@@ -19,6 +19,7 @@ package com.mardous.booming.ui.screen.other
 
 import android.annotation.SuppressLint
 import android.content.SharedPreferences
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.text.style.ForegroundColorSpan
@@ -102,6 +103,17 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // the Material You primary color, Vibrant (and Enhanced) uses
     // the player title color, every other mode uses blue.
     private var defaultTitleColor: Int? = null
+    // Mini control colors (this fragment's own code): in
+    // Material You / Vibrant Color and their Enhanced
+    // variants, previous/next/play-pause icons and the
+    // circular progress ring take the main player's emphasis
+    // color (Material You primary, Vibrant on-surface -- the
+    // same raw color the title resolves from). Every other
+    // mode restores the layout defaults captured here, so
+    // Blur / Simple Color / App Theme look exactly as before.
+    private var defaultControlTint: ColorStateList? = null
+    private var defaultRingColor: Int? = null
+    private var controlsPending = false
     private var lastCoverSongId: Long = Long.MIN_VALUE
     private var lastCoverDateModified: Long = Long.MIN_VALUE
     private var lastCoverAlbumId: Long = Long.MIN_VALUE
@@ -172,6 +184,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         // Captured before any title color is applied, so an empty
         // queue can restore the layout's own title color.
         defaultTitleColor = binding.songTitle.currentTextColor
+        defaultControlTint = binding.actionNext.iconTint
+        defaultRingColor = binding.progressBar.indicatorColor.firstOrNull()
+        controlsPending = false
         lastCoverSongId = Long.MIN_VALUE
         lastCoverDateModified = Long.MIN_VALUE
         lastCoverAlbumId = Long.MIN_VALUE
@@ -205,6 +220,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                         currentSong.displayArtistName()
                     )
                     applyTitleColor(currentSong, scheme)
+                    applyControlColors(currentSong, scheme)
                 }
         }
         viewLifecycleOwner.launchAndRepeatWithViewLifecycle {
@@ -311,11 +327,16 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                         defaultTitleColor?.let {
                             currentBinding.songTitle.setTextColor(it)
                         }
+                        restoreDefaultControlColors()
+                        controlsPending = true
                         precomputeCurrentAndNeighbours()
                     } else {
                         // Blue modes: exact blue is final,
                         // cover change does not affect it.
                         applyTitleColor(
+                            currentSong, playerViewModel.colorScheme
+                        )
+                        applyControlColors(
                             currentSong, playerViewModel.colorScheme
                         )
                     }
@@ -373,6 +394,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             // while its scheme generates. Dedupe inside makes
             // repeat resumes cheap.
             applyTitleColor(playerViewModel.currentSong, playerViewModel.colorScheme)
+            applyControlColors(playerViewModel.currentSong, playerViewModel.colorScheme)
             precomputeCurrentAndNeighbours()
         }
     }
@@ -419,6 +441,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             if (_binding != null) {
                 val currentSong = playerViewModel.currentSong
                 applyTitleColor(currentSong, playerViewModel.colorScheme)
+                applyControlColors(currentSong, playerViewModel.colorScheme)
                 precomputeCurrentAndNeighbours()
             }
         }
@@ -529,6 +552,77 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             // the pending default ends as soon as either is
             // ready.
             precomputeTitleColor(song)
+        }
+    }
+
+    /**
+     * Paint previous/next/play-pause icons and the progress
+     * ring in the main player's emphasis color, but only in
+     * Material You / Vibrant Color and their Enhanced
+     * variants. Pending (scheme not ready, nothing cached)
+     * keeps the layout default colors -- never the previous
+     * song's color. Other modes always restore the defaults.
+     */
+    private fun applyControlColors(song: Song, scheme: PlayerColorScheme) {
+        val currentBinding = _binding ?: return
+        if (context == null) return
+        val preferredMode = Preferences.getNowPlayingColorSchemeMode(
+            Preferences.nowPlayingScreen
+        )
+        if (song.id == -1L ||
+            (preferredMode != PlayerColorScheme.Mode.MaterialYou &&
+                preferredMode != PlayerColorScheme.Mode.MaterialYouEnhanced &&
+                preferredMode != PlayerColorScheme.Mode.VibrantColor &&
+                preferredMode != PlayerColorScheme.Mode.VibrantColorEnhanced)
+        ) {
+            restoreDefaultControlColors()
+            controlsPending = false
+            return
+        }
+        val background = titleBackgroundColor()
+        val cacheKey = TitleColorCacheKey(
+            song.id, preferredMode, background,
+            song.rawDateModified, requireContext().isNightMode
+        )
+        // Same resolved color as the title: Material You
+        // primary / Vibrant on-surface, contrast-checked
+        // against the mini surface. An unusable scheme color
+        // resolves to blue for the title; controls keep the
+        // layout default instead of painting blue.
+        val resolved = resolveTitleColor(
+            scheme, song.id, preferredMode, background
+        )?.takeIf { it != FALLBACK_BLUE }
+        val color = resolved ?: miniTitleColorFromCache(cacheKey)
+        if (color == null) {
+            restoreDefaultControlColors()
+            controlsPending = true
+            if (cacheKey !in titleColorCache) {
+                precomputeTitleColor(song)
+            }
+            return
+        }
+        controlsPending = false
+        paintControlColors(color)
+    }
+
+    private fun paintControlColors(color: Int) {
+        val currentBinding = _binding ?: return
+        val tint = ColorStateList.valueOf(color)
+        currentBinding.actionPrevious.iconTint = tint
+        currentBinding.actionNext.iconTint = tint
+        currentBinding.actionPlayPause.iconTint = tint
+        currentBinding.progressBar.setIndicatorColor(color)
+    }
+
+    private fun restoreDefaultControlColors() {
+        val currentBinding = _binding ?: return
+        defaultControlTint?.let { tint ->
+            currentBinding.actionPrevious.iconTint = tint
+            currentBinding.actionNext.iconTint = tint
+            currentBinding.actionPlayPause.iconTint = tint
+        }
+        defaultRingColor?.let {
+            currentBinding.progressBar.setIndicatorColor(it)
         }
     }
 
@@ -792,6 +886,10 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                         defaultTitleColor
                     ) {
                         currentBinding.songTitle.setTextColor(color)
+                        if (controlsPending) {
+                            paintControlColors(color)
+                            controlsPending = false
+                        }
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
