@@ -43,6 +43,7 @@ import com.mardous.booming.core.model.player.PlayerColorScheme
 import com.mardous.booming.core.model.player.ProgressBarStyle
 import com.mardous.booming.core.model.player.ProgressState
 import com.mardous.booming.core.model.theme.NowPlayingButtonStyle
+import com.mardous.booming.core.model.theme.NowPlayingScreen
 import com.mardous.booming.core.palette.PaletteProcessor
 import com.mardous.booming.data.model.Song
 import com.mardous.booming.databinding.FragmentMiniPlayerBinding
@@ -106,20 +107,25 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // Mini control colors (this fragment's own code): in
     // Material You / Vibrant Color and their Enhanced
     // variants, previous/next/play-pause icons and the
-    // circular progress ring take the main player's emphasis
-    // color (Material You primary, Vibrant on-surface -- the
-    // same raw color the title resolves from). Every other
-    // mode restores the layout defaults captured here, so
-    // Blur / Simple Color / App Theme look exactly as before.
+    // circular progress ring take the exact colors the main
+    // player uses for those elements in the current
+    // now-playing style (they are not all the emphasis
+    // color: e.g. Default/Plain/M3 skip buttons are
+    // on-surface). Every other mode restores the layout
+    // defaults captured here, so Blur / Simple Color /
+    // App Theme look exactly as before.
     private var defaultControlTint: ColorStateList? = null
     private var defaultRingColor: Int? = null
     private var controlsPending = false
-    // Exact main-player emphasis colors by the same key as
-    // the title cache. Kept separate because the title color
-    // is contrast-adjusted against the mini surface, while
-    // the controls must show the exact scheme color the
-    // main player shows, with no derived shade.
-    private val controlColorCache = mutableMapOf<TitleColorCacheKey, Int>()
+    // Exact main-player control colors, keyed like the title
+    // cache plus the now-playing style, because the
+    // per-element mapping depends on the style. Kept
+    // separate because the title color is contrast-adjusted
+    // against the mini surface, while the controls must
+    // show the exact scheme colors the main player shows,
+    // with no derived shade.
+    private val controlColorCache =
+        mutableMapOf<ControlColorCacheKey, MiniControlColors>()
     private var lastCoverSongId: Long = Long.MIN_VALUE
     private var lastCoverDateModified: Long = Long.MIN_VALUE
     private var lastCoverAlbumId: Long = Long.MIN_VALUE
@@ -180,6 +186,21 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val background: Int,
         val rawDateModified: Long,
         val isNightMode: Boolean
+    )
+
+    private data class ControlColorCacheKey(
+        val titleKey: TitleColorCacheKey,
+        val style: NowPlayingScreen
+    )
+
+    // Per-element Mini control colors mirroring the main
+    // player: skip (previous/next) buttons, play/pause
+    // button and progress ring can each carry a different
+    // scheme color depending on style and mode.
+    private data class MiniControlColors(
+        val skipColor: Int,
+        val playPauseColor: Int,
+        val ringColor: Int
     )
 
     @SuppressLint("ClickableViewAccessibility")
@@ -295,7 +316,7 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                     it.songId in editedIds
                 }
                 controlColorCache.keys.removeAll {
-                    it.songId in editedIds
+                    it.titleKey.songId in editedIds
                 }
                 cancelStalePrecomputeJobs {
                     it.songId in editedIds
@@ -566,7 +587,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
 
     /**
      * Paint previous/next/play-pause icons and the progress
-     * ring in the main player's emphasis color, but only in
+     * ring in the exact colors the main player uses for
+     * those elements in the current style, but only in
      * Material You / Vibrant Color and their Enhanced
      * variants. Pending (scheme not ready, nothing cached)
      * keeps the layout default colors -- never the previous
@@ -575,8 +597,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     private fun applyControlColors(song: Song, scheme: PlayerColorScheme) {
         val currentBinding = _binding ?: return
         if (context == null) return
+        val style = Preferences.nowPlayingScreen
         val preferredMode = Preferences.getNowPlayingColorSchemeMode(
-            Preferences.nowPlayingScreen
+            style
         )
         if (song.id == -1L ||
             (preferredMode != PlayerColorScheme.Mode.MaterialYou &&
@@ -589,32 +612,21 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             return
         }
         val background = titleBackgroundColor()
-        val cacheKey = TitleColorCacheKey(
-            song.id, preferredMode, background,
-            song.rawDateModified, requireContext().isNightMode
+        val cacheKey = ControlColorCacheKey(
+            TitleColorCacheKey(
+                song.id, preferredMode, background,
+                song.rawDateModified, requireContext().isNightMode
+            ),
+            style
         )
-        // Exact main-player emphasis color, no derived
-        // shade: Material You (and Enhanced) primary,
-        // Vibrant Color (and Enhanced) on-surface. This is
-        // the raw scheme color the main player's play button
-        // and progress bar use; unlike the title it is not
-        // contrast-adjusted against the mini surface.
-        val raw = when (preferredMode) {
-            PlayerColorScheme.Mode.MaterialYou,
-            PlayerColorScheme.Mode.MaterialYouEnhanced ->
-                scheme.primaryColor
-            else -> scheme.onSurfaceColor
-        }
-        val resolved = raw.takeIf {
-            scheme.mode == preferredMode &&
-                scheme.songId == song.id &&
-                it != 0 && Color.alpha(it) != 0
-        }
+        val resolved = resolveControlColors(
+            scheme, song.id, preferredMode, style
+        )
         if (resolved != null) {
             storeControlColor(cacheKey, resolved, song.id)
         }
-        val color = resolved ?: controlColorFromCache(cacheKey)
-        if (color == null) {
+        val colors = resolved ?: controlColorsFromCache(cacheKey)
+        if (colors == null) {
             restoreDefaultControlColors()
             controlsPending = true
             if (cacheKey !in controlColorCache) {
@@ -623,27 +635,89 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             return
         }
         controlsPending = false
-        paintControlColors(color)
+        paintControlColors(colors)
     }
 
-    private fun controlColorFromCache(
-        cacheKey: TitleColorCacheKey
-    ): Int? {
+    /**
+     * Exact per-element main-player colors for [style] and
+     * [preferredMode], mirroring each style's
+     * getTintTargets: Default/Plain/M3 skip buttons are
+     * on-surface while play/pause and progress take the
+     * emphasis color; Peek also keeps play/pause
+     * on-surface; Expressive paints everything primary;
+     * Gradient/FullCover (Vibrant only) paint everything
+     * on-surface. Emphasis is Material You primary or
+     * Vibrant on-surface, Enhanced following its base
+     * scheme. No derived shade, and unlike the title the
+     * colors are not contrast-adjusted. Null means the
+     * scheme for this song/mode is not ready yet.
+     */
+    private fun resolveControlColors(
+        scheme: PlayerColorScheme,
+        songId: Long,
+        preferredMode: PlayerColorScheme.Mode,
+        style: NowPlayingScreen
+    ): MiniControlColors? {
+        if (scheme.mode != preferredMode ||
+            scheme.songId != songId
+        ) {
+            return null
+        }
+        val emphasis = if (preferredMode.isVibrant) {
+            scheme.onSurfaceColor
+        } else {
+            scheme.primaryColor
+        }
+        val colors = when (style) {
+            NowPlayingScreen.Default,
+            NowPlayingScreen.Plain,
+            NowPlayingScreen.M3 -> MiniControlColors(
+                skipColor = scheme.onSurfaceColor,
+                playPauseColor = emphasis,
+                ringColor = emphasis
+            )
+            NowPlayingScreen.Peek -> MiniControlColors(
+                skipColor = scheme.onSurfaceColor,
+                playPauseColor = scheme.onSurfaceColor,
+                ringColor = emphasis
+            )
+            NowPlayingScreen.Expressive -> MiniControlColors(
+                skipColor = scheme.primaryColor,
+                playPauseColor = scheme.primaryColor,
+                ringColor = scheme.primaryColor
+            )
+            NowPlayingScreen.Gradient,
+            NowPlayingScreen.FullCover -> MiniControlColors(
+                skipColor = scheme.onSurfaceColor,
+                playPauseColor = scheme.onSurfaceColor,
+                ringColor = scheme.onSurfaceColor
+            )
+        }
+        return colors.takeIf {
+            listOf(it.skipColor, it.playPauseColor, it.ringColor)
+                .all { color -> color != 0 && Color.alpha(color) != 0 }
+        }
+    }
+
+    private fun controlColorsFromCache(
+        cacheKey: ControlColorCacheKey
+    ): MiniControlColors? {
         val color = controlColorCache.remove(cacheKey) ?: return null
         controlColorCache[cacheKey] = color
         return color
     }
 
     private fun storeControlColor(
-        cacheKey: TitleColorCacheKey,
-        color: Int,
+        cacheKey: ControlColorCacheKey,
+        colors: MiniControlColors,
         protectedSongId: Long
     ) {
         controlColorCache.remove(cacheKey)
-        controlColorCache[cacheKey] = color
+        controlColorCache[cacheKey] = colors
         while (controlColorCache.size > TITLE_COLOR_CACHE_MAX) {
             val eldest = controlColorCache.keys.firstOrNull {
-                it != cacheKey && it.songId != protectedSongId
+                it != cacheKey &&
+                    it.titleKey.songId != protectedSongId
             } ?: controlColorCache.keys.firstOrNull {
                 it != cacheKey
             } ?: break
@@ -651,13 +725,14 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         }
     }
 
-    private fun paintControlColors(color: Int) {
+    private fun paintControlColors(colors: MiniControlColors) {
         val currentBinding = _binding ?: return
-        val tint = ColorStateList.valueOf(color)
-        currentBinding.actionPrevious.iconTint = tint
-        currentBinding.actionNext.iconTint = tint
-        currentBinding.actionPlayPause.iconTint = tint
-        currentBinding.progressBar.setIndicatorColor(color)
+        val skipTint = ColorStateList.valueOf(colors.skipColor)
+        currentBinding.actionPrevious.iconTint = skipTint
+        currentBinding.actionNext.iconTint = skipTint
+        currentBinding.actionPlayPause.iconTint =
+            ColorStateList.valueOf(colors.playPauseColor)
+        currentBinding.progressBar.setIndicatorColor(colors.ringColor)
     }
 
     private fun restoreDefaultControlColors() {
@@ -833,8 +908,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     }
 
     private fun precomputeTitleColor(song: Song) {
+        val style = Preferences.nowPlayingScreen
         val mode = Preferences.getNowPlayingColorSchemeMode(
-            Preferences.nowPlayingScreen
+            style
         )
         // Stale cancellation comes before the empty-song /
         // no-view early return below: switching to a blue
@@ -872,8 +948,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             song.id, mode, background,
             song.rawDateModified, isNightMode
         )
+        val controlCacheKey = ControlColorCacheKey(cacheKey, style)
         if ((cacheKey in titleColorCache &&
-                cacheKey in controlColorCache) ||
+                controlCacheKey in controlColorCache) ||
             !precomputingKeys.add(cacheKey)
         ) {
             return
@@ -894,11 +971,11 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
             try {
                 val colors = precomputeSemaphore.withPermit {
                     computeTitleAndControlColors(
-                        activityContext, song, mode, background
+                        activityContext, song, mode, background, style
                     )
                 }
                 val color = colors?.first
-                val controlColor = colors?.second
+                val controlColors = colors?.second
                 // Cancelled while palette work was blocking
                 // (stale neighbour/mode): do not cache or
                 // repaint from a superseded job.
@@ -918,9 +995,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                         cacheKey, color,
                         playerViewModel.currentSong.id
                     )
-                    if (controlColor != null) {
+                    if (controlColors != null) {
                         storeControlColor(
-                            cacheKey, controlColor,
+                            controlCacheKey, controlColors,
                             playerViewModel.currentSong.id
                         )
                     }
@@ -937,8 +1014,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                         song.id == playerViewModel.currentSong.id &&
                         song.rawDateModified ==
                         playerViewModel.currentSong.rawDateModified &&
+                        Preferences.nowPlayingScreen == style &&
                         Preferences.getNowPlayingColorSchemeMode(
-                            Preferences.nowPlayingScreen
+                            style
                         ) == mode &&
                         titleBackgroundColor() == background
                     ) {
@@ -947,8 +1025,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                         ) {
                             currentBinding.songTitle.setTextColor(color)
                         }
-                        if (controlsPending && controlColor != null) {
-                            paintControlColors(controlColor)
+                        if (controlsPending && controlColors != null) {
+                            paintControlColors(controlColors)
                             controlsPending = false
                         }
                     }
@@ -986,8 +1064,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         context: android.content.Context,
         song: Song,
         mode: PlayerColorScheme.Mode,
-        background: Int
-    ): Pair<Int, Int?>? {
+        background: Int,
+        style: NowPlayingScreen
+    ): Pair<Int, MiniControlColors?>? {
         val result = SingletonImageLoader.get(context).execute(
             ImageRequest.Builder(context)
                 .data(song)
@@ -1010,16 +1089,12 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val titleColor = resolveTitleColor(
             scheme, song.id, mode, background
         ) ?: return null
-        // Exact main-player emphasis color from the same
-        // generated scheme: Material You primary, Vibrant
-        // on-surface, Enhanced following its base scheme.
-        val controlColor = when (mode) {
-            PlayerColorScheme.Mode.MaterialYou,
-            PlayerColorScheme.Mode.MaterialYouEnhanced ->
-                scheme.primaryColor
-            else -> scheme.onSurfaceColor
-        }.takeIf { it != 0 && Color.alpha(it) != 0 }
-        return titleColor to controlColor
+        // Exact per-element main-player colors from the
+        // same generated scheme and style mapping.
+        val controlColors = resolveControlColors(
+            scheme, song.id, mode, style
+        )
+        return titleColor to controlColors
     }
 
     private fun updatePlayPause(isPlaying: Boolean, buttonStyle: NowPlayingButtonStyle) {
