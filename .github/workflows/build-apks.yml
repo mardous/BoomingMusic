@@ -20,6 +20,9 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      make_latest: ${{ steps.version.outputs.make_latest }}
+      cert_sha256: ${{ steps.signing.outputs.cert_sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -54,15 +57,26 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$TYPE" = "Stable" ]; then
+            PRERELEASE=false
+            MAKE_LATEST=true
+          else
+            PRERELEASE=true
+            MAKE_LATEST=false
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Building BoomingMusic $VERSION"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "make_latest=$MAKE_LATEST" >> "$GITHUB_OUTPUT"
+          echo "Building BoomingMusic $VERSION (prerelease=$PRERELEASE)"
       - name: Configure signing (required for publish, debug fallback for test builds)
+        id: signing
         env:
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEY_ALIAS_SECRET: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD_SECRET: ${{ secrets.KEY_PASSWORD }}
           STORE_PASSWORD_SECRET: ${{ secrets.STORE_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEY_ALIAS_SECRET" ] && [ -n "$KEY_PASSWORD_SECRET" ] && [ -n "$STORE_PASSWORD_SECRET" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
@@ -70,6 +84,22 @@ jobs:
               echo "::error::KEYSTORE_BASE64 did not decode to a non-empty keystore; refusing to build for publish."
               exit 1
             fi
+            keytool -exportcert -alias "$KEY_ALIAS_SECRET" -keystore "$RUNNER_TEMP/keystore.jks" -storepass "$STORE_PASSWORD_SECRET" -file "$RUNNER_TEMP/signing-cert.der" >/dev/null
+            CERT_SHA256=$(sha256sum "$RUNNER_TEMP/signing-cert.der" | cut -d' ' -f1)
+            EXPECTED=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -n "$EXPECTED" ]; then
+              if ! printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$'; then
+                echo "::error::EXPECTED_CERT_SHA256 is not a SHA-256 fingerprint; refusing to publish."
+                exit 1
+              fi
+              if [ "$EXPECTED" != "$CERT_SHA256" ]; then
+                echo "::error::Signing keystore certificate does not match EXPECTED_CERT_SHA256; refusing to publish."
+                exit 1
+              fi
+            elif [ "$PUBLISH_RELEASE" = "true" ]; then
+              echo "::warning::EXPECTED_CERT_SHA256 secret is not set; publishing is gated on the APKs matching the signing keystore certificate ($CERT_SHA256). Set the secret to pin the release key."
+            fi
+            echo "cert_sha256=$CERT_SHA256" >> "$GITHUB_OUTPUT"
             echo "KEYSTORE_FILE=$RUNNER_TEMP/keystore.jks" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD_SECRET" >> "$GITHUB_ENV"
@@ -91,8 +121,10 @@ jobs:
           COUNT=$(ls dist/*.apk | wc -l)
           echo "Collected $COUNT APKs"
           test "$COUNT" -eq 5
-      - name: Verify APKs are not debug-signed (publish only)
+      - name: Verify APK signer fingerprint (publish only)
         if: inputs.publish_release
+        env:
+          EXPECTED_CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           if [ -z "$APKSIGNER" ]; then
@@ -106,12 +138,13 @@ jobs:
               exit 1
             }
             echo "$CERTS"
-            if printf '%s\n' "$CERTS" | grep -q "CN=Android Debug"; then
-              echo "::error::$apk is debug-signed (CN=Android Debug); refusing to publish it as a release."
+            APK_SHA256=$(printf '%s\n' "$CERTS" | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1 | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -z "$EXPECTED_CERT_SHA256" ] || [ "$APK_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::$apk signer fingerprint ($APK_SHA256) does not match the release signing certificate; refusing to publish."
               exit 1
             fi
           done
-          echo "All APKs verified and none is debug-signed"
+          echo "All APKs verified against the release signing certificate"
       - name: Upload arm64-v8a APK artifact
         uses: actions/upload-artifact@v6
         with:
@@ -156,7 +189,9 @@ jobs:
           path: dist
           pattern: BoomingMusic-*-github-*
           merge-multiple: true
-      - name: Verify APKs are not debug-signed
+      - name: Verify APK signer fingerprint
+        env:
+          EXPECTED_CERT_SHA256: ${{ needs.build-apks.outputs.cert_sha256 }}
         run: |
           ls -lh dist
           COUNT=$(ls dist/*.apk | wc -l)
@@ -174,12 +209,13 @@ jobs:
               exit 1
             }
             echo "$CERTS"
-            if printf '%s\n' "$CERTS" | grep -q "CN=Android Debug"; then
-              echo "::error::$apk is debug-signed (CN=Android Debug); refusing to publish it as a release."
+            APK_SHA256=$(printf '%s\n' "$CERTS" | sed -n 's/.*certificate SHA-256 digest: *//p' | head -n 1 | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+            if [ -z "$EXPECTED_CERT_SHA256" ] || [ "$APK_SHA256" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "::error::$apk signer fingerprint ($APK_SHA256) does not match the release signing certificate; refusing to publish."
               exit 1
             fi
           done
-          echo "All APKs verified and none is debug-signed"
+          echo "All APKs verified against the release signing certificate"
       - name: Write release notes
         run: |
           cat > release-notes.md <<'EOF'
@@ -204,6 +240,6 @@ jobs:
           name: v${{ needs.build-apks.outputs.version }} (Progress bar styles)
           body_path: release-notes.md
           draft: false
-          prerelease: false
-          make_latest: true
+          prerelease: ${{ needs.build-apks.outputs.prerelease }}
+          make_latest: ${{ needs.build-apks.outputs.make_latest }}
           files: dist/*.apk
