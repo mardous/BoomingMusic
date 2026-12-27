@@ -778,13 +778,32 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
 
     private fun paintControlColors(colors: MiniControlColors) {
         val currentBinding = _binding ?: return
-        val skipTint = ColorStateList.valueOf(colors.skipColor)
+        val skipTint = controlTint(colors.skipColor)
         currentBinding.actionPrevious.iconTint = skipTint
         currentBinding.actionNext.iconTint = skipTint
         currentBinding.actionPlayPause.iconTint =
-            ColorStateList.valueOf(colors.playPauseColor)
+            controlTint(colors.playPauseColor)
         currentBinding.progressBar.setIndicatorColor(colors.ringColor)
         currentBinding.progressBar.trackColor = colors.ringTrackColor
+    }
+
+    /**
+     * Enabled colour stays exact; disabled drops to the Material
+     * standard 38% content alpha so a disabled Mini button no
+     * longer shows its icon at full strength.
+     */
+    private fun controlTint(color: Int): ColorStateList {
+        val disabled = ColorUtils.setAlphaComponent(
+            color,
+            (Color.alpha(color) * 0.38f).toInt()
+        )
+        return ColorStateList(
+            arrayOf(
+                intArrayOf(-android.R.attr.state_enabled),
+                intArrayOf(android.R.attr.state_enabled)
+            ),
+            intArrayOf(disabled, color)
+        )
     }
 
     private fun restoreDefaultControlColors() {
