@@ -429,15 +429,16 @@ class MusicSlider @JvmOverloads constructor(
     override fun setContentDescription(contentDescription: CharSequence?) {
         sliderLabel = contentDescription
         hasExplicitLabel = true
+        // Keep the label on this wrapper as well so
+        // getContentDescription() returns it without overriding
+        // the getter (lint GetContentDescriptionOverride).
+        super.setContentDescription(contentDescription)
         // The internal Slider/SeekBar is the accessibility node TalkBack
         // lands on, so the label has to live there, not on this wrapper.
         // An explicit null clears the label instead of falling back to
         // the default text.
         internalView?.contentDescription = contentDescription
     }
-
-    override fun getContentDescription(): CharSequence? =
-        if (hasExplicitLabel) sliderLabel else super.getContentDescription()
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
