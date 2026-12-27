@@ -62,6 +62,36 @@ import kotlinx.coroutines.FlowPreview
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.activityViewModel
 
+/**
+ * Cover pager's own song identity: id + data (path) + volume.
+ * The same MediaStore id can appear for different files on
+ * different volumes (and one file can be re-scanned under a
+ * reused id), so id alone kept the previous file's artwork and
+ * palette when the queue was replaced with a same-id entry.
+ * An empty data/volume means that side does not know it, so it
+ * cannot rule the entry out (id-only fallback, mirroring the
+ * list screens' identity fix; kept separate here, no shared
+ * helper).
+ */
+internal data class CoverSongIdentity(
+    val id: Long,
+    val data: String,
+    val volume: String
+)
+
+private fun coverIdentityOf(song: Song): CoverSongIdentity =
+    CoverSongIdentity(song.id, song.data, song.volumeName.orEmpty())
+
+private fun coverIdentitiesMatch(
+    first: CoverSongIdentity,
+    second: CoverSongIdentity
+): Boolean =
+    first.id == second.id &&
+        (first.data.isEmpty() || second.data.isEmpty() ||
+            first.data == second.data) &&
+        (first.volume.isEmpty() || second.volume.isEmpty() ||
+            first.volume == second.volume)
+
 @SuppressLint("ClickableViewAccessibility")
 class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
     ViewPager.OnPageChangeListener,
@@ -347,8 +377,9 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
                             // collector jumps to the right page.
                             return@let
                         }
-                        val sameSong = adapter.songIdAt(pager.currentItem) ==
-                            adapter.songIdAt(position.current)
+                        val sameSong = adapter.hasSameCoverIdentity(
+                            pager.currentItem, position.current
+                        )
                         // Far moves (queue tap, shuffle landing far
                         // away) jump instead of smooth-scrolling
                         // through the whole queue: the scroll flashed
@@ -663,7 +694,11 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
         // with the new song's id published the wrong colors as
         // the new song's scheme. Wait for the adapter rebuild,
         // which re-requests through onPageSelected.
-        if (adapter.songIdAt(position) != song.id) return
+        // Identity, not id alone: a same-id entry from another
+        // volume/path is a different file, and its page palette
+        // must not be tagged as this song's (or vice versa).
+        val identity = coverIdentityOf(song)
+        if (!adapter.coverIdentityMatches(position, identity)) return
         // Capture the song identity and a request token now. The
         // palette arrives asynchronously; checking only the
         // position then would tag the old song's palette as the
@@ -673,10 +708,16 @@ class CoverPagerFragment : Fragment(R.layout.fragment_player_album_cover),
         val receiver = object : ColorReceiver {
             override fun onColorReady(color: PaletteColor, request: Int) {
                 if (token != colorRequestToken || currentPosition != request) return
-                if (playerViewModel.queue.getOrNull(request)?.id != songId) return
+                val queuedSong = playerViewModel.queue.getOrNull(request)
+                    ?: return
+                if (!coverIdentitiesMatch(coverIdentityOf(queuedSong), identity)) {
+                    return
+                }
                 val currentAdapter =
                     _binding?.viewPager?.adapter as? AlbumCoverPagerAdapter
-                if (currentAdapter?.songIdAt(request) != songId) return
+                if (currentAdapter?.coverIdentityMatches(request, identity) != true) {
+                    return
+                }
                 // Tag the scheme with the structural timeline index, not
                 // the visual position: toggling shuffle moves the current
                 // song's visual position but keeps its index, and the
@@ -716,7 +757,29 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
 
     fun hasSameSongs(songs: List<Song>): Boolean =
         dataSet.size == songs.size &&
-            dataSet.indices.all { dataSet[it].id == songs[it].id }
+            dataSet.indices.all {
+                coverIdentitiesMatch(
+                    coverIdentityOf(dataSet[it]),
+                    coverIdentityOf(songs[it])
+                )
+            }
+
+    /** Both positions hold the same file (identity, not id alone). */
+    fun hasSameCoverIdentity(first: Int, second: Int): Boolean {
+        val firstSong = dataSet.getOrNull(first) ?: return false
+        val secondSong = dataSet.getOrNull(second) ?: return false
+        return coverIdentitiesMatch(
+            coverIdentityOf(firstSong), coverIdentityOf(secondSong)
+        )
+    }
+
+    fun coverIdentityMatches(
+        position: Int,
+        identity: CoverSongIdentity
+    ): Boolean =
+        dataSet.getOrNull(position)?.let {
+            coverIdentitiesMatch(coverIdentityOf(it), identity)
+        } == true
 
     /**
      * Same entries with the same displayed metadata. A metadata edit
@@ -758,25 +821,74 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
      * Applies a reordered/replaced queue in place, moving existing
      * page fragments to their songs' new positions so the visible
      * cover is never destroyed and recreated (the shuffle-toggle
-     * blink). Songs are matched by id, duplicates by occurrence
-     * order — duplicate covers are identical, and the caller jumps
-     * to the exact current position afterwards.
+     * blink). Songs are matched by cover identity (id + data +
+     * volume), duplicates by occurrence order — duplicate covers
+     * are identical, and the caller jumps to the exact current
+     * position afterwards. A same-id entry from another
+     * volume/path does not inherit the old page: it is destroyed
+     * and recreated with its own artwork instead of keeping the
+     * previous file's cover.
      */
     fun updateData(newDataSet: List<Song>) {
         // Map-based matching: scanning the unused set per old entry
         // was O(n^2) on the main thread and froze shuffle/reorder
         // with a 5-10k queue. Duplicates still match by occurrence
-        // order via a per-id queue of new positions.
-        val newPositionsById = HashMap<Long, ArrayDeque<Int>>()
+        // order via a per-identity queue of new positions.
+        val newPositionsByIdentity =
+            HashMap<CoverSongIdentity, ArrayDeque<Int>>()
         newDataSet.forEachIndexed { newPosition, song ->
-            newPositionsById.getOrPut(song.id) { ArrayDeque() }
-                .addLast(newPosition)
+            newPositionsByIdentity.getOrPut(coverIdentityOf(song)) {
+                ArrayDeque()
+            }.addLast(newPosition)
         }
         val oldToNew = HashMap<Int, Int>()
+        val matchedNew = BooleanArray(newDataSet.size)
         dataSet.forEachIndexed { oldPosition, song ->
-            val candidates = newPositionsById[song.id]
+            val candidates = newPositionsByIdentity[coverIdentityOf(song)]
             if (!candidates.isNullOrEmpty()) {
-                oldToNew[oldPosition] = candidates.removeFirst()
+                val newPosition = candidates.removeFirst()
+                oldToNew[oldPosition] = newPosition
+                matchedNew[newPosition] = true
+            }
+        }
+        // Fallback for entries whose data/volume is unknown on one
+        // side (empty data, no volume): they can still be the same
+        // file as an unmatched same-id entry. Exact matches above
+        // win first, so a fully-known different file never steals
+        // a page through this path.
+        val unmatchedNewById = HashMap<Long, MutableList<Int>>()
+        val idsWithUnknownField = HashSet<Long>()
+        newDataSet.forEachIndexed { newPosition, song ->
+            if (!matchedNew[newPosition]) {
+                unmatchedNewById.getOrPut(song.id) { mutableListOf() }
+                    .add(newPosition)
+                if (song.data.isEmpty() || song.volumeName.isNullOrEmpty()) {
+                    idsWithUnknownField.add(song.id)
+                }
+            }
+        }
+        dataSet.forEachIndexed { oldPosition, song ->
+            if (oldPosition in oldToNew) return@forEachIndexed
+            val oldIdentity = coverIdentityOf(song)
+            val oldHasUnknownField = oldIdentity.data.isEmpty() ||
+                oldIdentity.volume.isEmpty()
+            // Fully-known identities only match exactly (done
+            // above); scanning same-id candidates that are also
+            // fully known could never match and would be O(k^2)
+            // for a queue full of same-id entries.
+            if (!oldHasUnknownField && song.id !in idsWithUnknownField) {
+                return@forEachIndexed
+            }
+            val candidates = unmatchedNewById[song.id]
+                ?: return@forEachIndexed
+            val matchIndex = candidates.indexOfFirst { newPosition ->
+                coverIdentitiesMatch(
+                    oldIdentity,
+                    coverIdentityOf(newDataSet[newPosition])
+                )
+            }
+            if (matchIndex >= 0) {
+                oldToNew[oldPosition] = candidates.removeAt(matchIndex)
             }
         }
         // A pending palette receiver was registered for a position
@@ -821,8 +933,6 @@ class AlbumCoverPagerAdapter(fm: FragmentManager, private var dataSet: List<Song
     override fun getCount(): Int {
         return dataSet.size
     }
-
-    fun songIdAt(position: Int): Long? = dataSet.getOrNull(position)?.id
 
     override fun instantiateItem(container: ViewGroup, position: Int): Any {
         val o = super.instantiateItem(container, position)

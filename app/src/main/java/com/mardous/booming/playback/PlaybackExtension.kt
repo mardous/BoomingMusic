@@ -19,6 +19,7 @@ import com.mardous.booming.coil.CoverProvider.Companion.getImageUri
 import com.mardous.booming.core.model.queue.QueueSnapshot
 import com.mardous.booming.data.model.Song
 import com.mardous.booming.extensions.media.songInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
@@ -54,11 +55,18 @@ suspend fun Player.captureQueueSnapshot(
     shuffleMode: Boolean = this.shuffleModeEnabled
 ): QueueSnapshot = try {
     captureQueueSnapshotInternal(timeline, currentMediaItemIndex, shuffleMode)
+} catch (e: CancellationException) {
+    // Cancellation is not a capture failure: swallowing it
+    // returned an empty snapshot and let the cancelled caller
+    // carry on as if the queue were empty.
+    throw e
 } catch (e: Exception) {
     Log.e(TAG, "Queue snapshot capture failed", e)
     if (shuffleMode) {
         try {
             captureQueueSnapshotInternal(timeline, currentMediaItemIndex, false)
+        } catch (e2: CancellationException) {
+            throw e2
         } catch (e2: Exception) {
             Log.e(TAG, "Unshuffled queue snapshot capture failed", e2)
             QueueSnapshot.Empty

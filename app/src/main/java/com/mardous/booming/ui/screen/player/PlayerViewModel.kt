@@ -293,7 +293,14 @@ class PlayerViewModel(
         val queue: List<Song>,
         val position: Int,
         val startPlaying: Boolean,
-        val shuffleMode: OpenShuffleMode
+        val shuffleMode: OpenShuffleMode,
+        // Shuffle-play (openAndShuffleQueue) resets to the first
+        // shuffled entry instead of opening at [position], so it
+        // cannot be replayed as a plain openQueue at position 0:
+        // that would always start on the first listed song. The
+        // flag keeps one pending slot (latest request wins, plain
+        // or shuffled) while preserving each request's semantics.
+        val shufflePlay: Boolean = false
     )
     private var pendingOpenQueue: PendingOpenQueue? = null
     private var openQueueJob: Job? = null
@@ -354,10 +361,14 @@ class PlayerViewModel(
             // silently dropped; replay the latest such request.
             pendingOpenQueue?.let { pending ->
                 pendingOpenQueue = null
-                openQueue(
-                    pending.queue, pending.position,
-                    pending.startPlaying, pending.shuffleMode
-                )
+                if (pending.shufflePlay) {
+                    openAndShuffleQueue(pending.queue)
+                } else {
+                    openQueue(
+                        pending.queue, pending.position,
+                        pending.startPlaying, pending.shuffleMode
+                    )
+                }
             }
         } else {
             _playWhenReadyFlow.value = false
@@ -459,19 +470,93 @@ class PlayerViewModel(
             Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> {
                 clearManualSeekRevealSuppression()
                 genuineTransitionCount++
-                // A repeat does not move the current song, so a
-                // playlist shift recorded just before it must stay
-                // recognizable: keep playlistChangeIndex and refresh
-                // its transition count to include this repeat.
-                // Clearing it made the shifted-index scheme arriving
-                // after the repeat look like a second song change
-                // and reveal twice.
-                playlistChangeTransitionCount = genuineTransitionCount
-                // Repeat-one restarts the same song at the same queue
-                // index, so no new scheme is generated. Bump the
-                // reveal nonce so the player runs its circular reveal
-                // again for the restarted song.
-                bumpRevealNonce(publishOnCurrentScheme = true)
+                // REPEAT covers two different moves: repeat-one
+                // (or repeat-all on a one-song queue) restarts the
+                // same entry, while repeat-all on a longer queue
+                // wraps from the last entry to a different one.
+                // Only the same-entry restart needs the reveal
+                // nonce: no new scheme is generated for it, so the
+                // bump is what re-runs the circular reveal. A wrap
+                // is a normal song change like auto-advance: the
+                // scheme generated for the wrapped-to entry reveals
+                // via its song/index change, and publishing a nonce
+                // bump on the current scheme would reveal the
+                // previous song's colors first, then reveal again
+                // when the new scheme arrives.
+                val controller = mediaController
+                val isSameEntryRestart = when {
+                    controller == null -> null
+                    controller.repeatMode == Player.REPEAT_MODE_ONE -> true
+                    controller.repeatMode == Player.REPEAT_MODE_ALL &&
+                        controller.mediaItemCount == 1 -> true
+                    controller.repeatMode == Player.REPEAT_MODE_ALL &&
+                        controller.mediaItemCount > 1 -> false
+                    // Repeat off (or an empty timeline) should not
+                    // produce a REPEAT transition; the controller
+                    // state may be stale around a reconnect.
+                    else -> null
+                }
+                when (isSameEntryRestart) {
+                    true -> {
+                        // A same-entry repeat does not move the
+                        // current song, so a playlist shift recorded
+                        // just before it must stay recognizable: keep
+                        // playlistChangeIndex and refresh its
+                        // transition count to include this repeat.
+                        // Clearing it made the shifted-index scheme
+                        // arriving after the repeat look like a second
+                        // song change and reveal twice.
+                        playlistChangeTransitionCount = genuineTransitionCount
+                        // Publish the bump on the current scheme only
+                        // when that scheme is tagged for the restarted
+                        // entry. A stale scheme (previous song still
+                        // published, restarted entry's scheme pending,
+                        // or the entry shifted by a queue edit) must
+                        // not reveal its colors: leave the bump
+                        // unpublished and the scheme generated or
+                        // retagged for the restarted entry carries it,
+                        // revealing exactly once. bumpRevealNonce's
+                        // pending/playlist guards still apply on top.
+                        val scheme = colorScheme
+                        val restartedSongId =
+                            mediaItem?.mediaId?.toLongOrNull()
+                        val schemeIsForRestartedEntry =
+                            scheme != PlayerColorScheme.Unspecified &&
+                                controller != null &&
+                                scheme.queueIndex ==
+                                controller.currentMediaItemIndex &&
+                                (restartedSongId == null ||
+                                    scheme.songId == restartedSongId)
+                        bumpRevealNonce(
+                            publishOnCurrentScheme =
+                            schemeIsForRestartedEntry
+                        )
+                    }
+
+                    false -> {
+                        // Wrap to a different entry: mirror
+                        // auto-advance (AUTO above). No nonce bump,
+                        // and a playlist shift recorded for the
+                        // previous entry no longer describes the
+                        // current song.
+                        playlistChangeIndex = -1
+                    }
+
+                    null -> {
+                        // Cannot prove same-entry or wrap (no
+                        // controller, or repeat off): never publish
+                        // on a scheme that may be the previous
+                        // song's, but still bump unpublished so
+                        // either move reveals exactly once on the
+                        // next scheme for the current entry instead
+                        // of losing a repeat-one reveal. Keeping the
+                        // playlist shift recognizable is safe here:
+                        // the bumped nonce alone defeats the
+                        // player's playlist-shift suppression.
+                        playlistChangeTransitionCount = genuineTransitionCount
+                        bumpRevealNonce(publishOnCurrentScheme = false)
+                    }
+                }
             }
 
             Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> {
@@ -823,17 +908,36 @@ class PlayerViewModel(
     fun openAndShuffleQueue(queue: List<Song>): Job {
         val generation = openQueueGeneration.incrementAndGet()
         openQueueJob?.cancel()
+        if (mediaController == null) {
+            // Mirror openQueue: keep the request and replay it on
+            // connect, replacing any older pending request.
+            // Without this, a shuffle tap before the controller
+            // connected was dropped and the older pending queue
+            // replayed instead.
+            pendingOpenQueue = PendingOpenQueue(
+                queue = queue,
+                position = 0,
+                startPlaying = true,
+                shuffleMode = OpenShuffleMode.On,
+                shufflePlay = true
+            )
+        }
         return viewModelScope.launch {
-        mediaController?.let { controller ->
+            val controller = mediaController ?: return@launch
             val mediaItems = withContext(IO) { queue.toMediaItems() }
+            // A newer tap superseded this request while converting.
             if (generation != openQueueGeneration.get()) return@launch
+            // The captured controller may have been released and
+            // replaced while converting; applying to it would lose
+            // the queue (or play it on a dead session). Mirror
+            // openQueue and drop the request.
+            if (mediaController !== controller) return@launch
             if (mediaItems.isNotEmpty()) {
                 controller.shuffleModeEnabled = true
                 controller.setMediaItems(mediaItems, true)
                 controller.prepare()
                 controller.play()
             }
-        }
         }.also { openQueueJob = it }
     }
 
@@ -1058,7 +1162,12 @@ class PlayerViewModel(
     fun moveSong(fromPosition: Int, toPosition: Int) {
         val controller = mediaController ?: return
         if (fromPosition !in queue.indices || toPosition !in queue.indices) return
-        if (!isMappingFresh(controller, fromPosition)) return
+        // Both ends must be fresh: a stale destination mapping
+        // dropped the song at the wrong timeline index even when
+        // the dragged entry itself was mapped correctly.
+        if (!isMappingFresh(controller, fromPosition) ||
+            !isMappingFresh(controller, toPosition)
+        ) return
         val fromIndex = position.getIndexForPosition(fromPosition)
         val toIndex = position.getIndexForPosition(toPosition)
         if (fromIndex !in 0 until controller.mediaItemCount ||

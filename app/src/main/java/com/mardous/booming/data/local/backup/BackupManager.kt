@@ -570,12 +570,21 @@ class BackupManager(
 
                     val sharedPrefs = context.getSharedPreferences(preferenceName, Context.MODE_PRIVATE)
                     val modifiedKeys = mutableSetOf<String>()
+                    var appliedInFile = false
                     val currentKeys = sharedPrefs.all.keys
                     sharedPrefs.edit(commit = true) {
                         for ((prefKey, prefValue, prefType) in contents) {
                             if (prefKey.isEmpty()) continue
                             if (prefKey == LyricsViewSettings.Key.SELECTED_CUSTOM_FONT) {
-                                if (!isValidFontPath(prefValue)) continue
+                                if (!isValidFontPath(prefValue)) {
+                                    // Keep the currently saved font:
+                                    // mark the key retained so the
+                                    // cleanup below does not delete it
+                                    // just because the backed-up font
+                                    // is unusable on this device.
+                                    modifiedKeys.add(prefKey)
+                                    continue
+                                }
                             }
                             // A malformed value (hand-edited
                             // backup) is skipped and the current
@@ -616,6 +625,7 @@ class BackupManager(
                             }
                             if (applied) {
                                 appliedAny = true
+                                appliedInFile = true
                                 if (isMainSettings) {
                                     appliedMainSettings = true
                                 }
@@ -625,7 +635,18 @@ class BackupManager(
                             // current value for a malformed entry.
                             modifiedKeys.add(prefKey)
                         }
-                        if (currentKeys.isNotEmpty() && modifiedKeys.isNotEmpty()) {
+                        // Only a file where at least one entry
+                        // actually applied may delete keys absent
+                        // from the backup. An invalid-only entry
+                        // list (every value malformed / unusable)
+                        // must leave existing settings untouched
+                        // instead of wiping them and then reporting
+                        // failure. Per-file, so one file applying
+                        // cannot authorise wiping another file
+                        // where nothing applied.
+                        if (appliedInFile && currentKeys.isNotEmpty() &&
+                            modifiedKeys.isNotEmpty()
+                        ) {
                             for (currentKey in currentKeys) {
                                 if (!modifiedKeys.contains(currentKey) &&
                                     !currentKey.startsWith(STORAGE_GRANT_PREFIX)
@@ -851,9 +872,14 @@ class BackupManager(
         if (path.endsWith(".ttf") || path.endsWith(".otf")) {
             val fontsDir = FileUtil.fontsDirectory() ?: return false
             val fontFile = File(path)
-            if (fontFile.belongsTo(fontsDir)) {
-                return with(FileTypeVerifier) { fontFile.inputStream().use { it.isFontFile() } }
-            }
+            // A missing/unreadable font file (e.g. restoring on
+            // a device where it was never copied) is an invalid
+            // entry to skip, not a fatal error that aborts the
+            // whole settings restore.
+            return runCatching {
+                fontFile.belongsTo(fontsDir) &&
+                    with(FileTypeVerifier) { fontFile.inputStream().use { it.isFontFile() } }
+            }.getOrDefault(false)
         }
         return false
     }
