@@ -586,8 +586,8 @@
     <string name="now_playing_screen_title">Estilo</string>
     <string name="open_on_play_title">Abrir al reproducir</string>
     <string name="open_on_play_summary">Expanda el panel de reproducción ahora automáticamente después de empezar a reproducir una canción.</string>
-    <string name="squiggly_seek_bar_title">Barra de reproducción ondulada</string>
-    <string name="squiggly_seek_bar_summary">Activa una barra de reproducción ondulada en vez del deslizador predeterminado.</string>
+
+
     <string name="scrolling_text_title">Activar texto en desplazamiento</string>
     <string name="scrolling_text_summary">Desplaza los títulos de la canción cuando sea demasiado largo para ajustarse. Puede usar un poco más de batería.</string>
     <string name="extra_controls_title">Controles adicionales</string>

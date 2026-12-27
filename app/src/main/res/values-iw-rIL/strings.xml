@@ -593,8 +593,8 @@
     <string name="now_playing_screen_title">סגנון</string>
     <string name="open_on_play_title">פתח בעת ניגון</string>
     <string name="open_on_play_summary">הרחב את לוח מנגן כעת באופן אוטומטי לאחר תחילת הניגון.</string>
-    <string name="squiggly_seek_bar_title">פס חיפוש גלי</string>
-    <string name="squiggly_seek_bar_summary">הפעל שורת חיפוש גלית במקום המחוון הרגיל.</string>
+
+
     <string name="scrolling_text_title">הפעל טקסט נגלל</string>
     <string name="scrolling_text_summary">מגלל את כותרות השירים כאשר הן ארוכות מדי כדי להתאים. עלול לצרוך מעט יותר סוללה.</string>
     <string name="extra_controls_title">בקרות נוספות</string>

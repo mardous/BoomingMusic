@@ -577,8 +577,8 @@
     <string name="now_playing_screen_title">樣式</string>
     <string name="open_on_play_title">播放時開啟</string>
     <string name="open_on_play_summary">開始播放歌曲後自動展開播放面板。</string>
-    <string name="squiggly_seek_bar_title">波浪形進度條</string>
-    <string name="squiggly_seek_bar_summary">使用波浪進度條而非直線型滑塊。</string>
+
+
     <string name="scrolling_text_title">捲動顯示歌名</string>
     <string name="scrolling_text_summary">在歌曲名稱過長時捲動顯示，可能會更加耗電。</string>
     <string name="extra_controls_title">額外控制項</string>

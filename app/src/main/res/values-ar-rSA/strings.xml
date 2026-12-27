@@ -617,8 +617,8 @@
     <string name="now_playing_screen_title">النمط</string>
     <string name="open_on_play_title">فتح عند التشغيل</string>
     <string name="open_on_play_summary">توسيع لوحة التشغيل الحالي تلقائيًا بعد بدء تشغيل أغنية.</string>
-    <string name="squiggly_seek_bar_title">شريط تقديم متموّج</string>
-    <string name="squiggly_seek_bar_summary">تفعيل شريط تقديم متموّج بدلًا من الشريط الافتراضي.</string>
+
+
     <string name="scrolling_text_title">تفعيل النص المتحرك</string>
     <string name="scrolling_text_summary">تمرير عناوين الأغاني عندما تكون طويلة جدًا. قد يستهلك بطارية أكثر قليلًا.</string>
     <string name="extra_controls_title">أدوات تحكم إضافية</string>

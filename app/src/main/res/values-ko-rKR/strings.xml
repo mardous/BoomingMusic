@@ -577,8 +577,8 @@
     <string name="now_playing_screen_title">스타일</string>
     <string name="open_on_play_title">재생 시 열기</string>
     <string name="open_on_play_summary">재생 시작 시 재생 화면을 자동으로 확장합니다.</string>
-    <string name="squiggly_seek_bar_title">물결무늬 탐색바</string>
-    <string name="squiggly_seek_bar_summary">슬라이더 대신 물결 모양의 탐색바를 사용합니다.</string>
+
+
     <string name="scrolling_text_title">텍스트 스크롤 활성화</string>
     <string name="scrolling_text_summary">제목이 길 경우 스크롤합니다. 배터리를 약간 더 소모할 수 있습니다.</string>
     <string name="extra_controls_title">추가 컨트롤</string>
