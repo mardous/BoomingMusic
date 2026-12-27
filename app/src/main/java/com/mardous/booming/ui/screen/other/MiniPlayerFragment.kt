@@ -181,8 +181,17 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
     // generation.
     private val precomputeSemaphore = Semaphore(3)
 
+    // Identity is id + data path + volume: MediaStore ids
+    // are only unique per volume, so the same id on another
+    // volume/path is a different file and must never hit
+    // this entry. An empty path is an exact value here,
+    // never a wildcard for a different file. The control
+    // cache embeds this key, so both caches share the
+    // identity.
     private data class TitleColorCacheKey(
         val songId: Long,
+        val dataPath: String,
+        val volumeName: String?,
         val mode: PlayerColorScheme.Mode,
         val background: Int,
         val rawDateModified: Long,
@@ -559,7 +568,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         )
         val background = titleBackgroundColor()
         val cacheKey = TitleColorCacheKey(
-            song.id, preferredMode, background,
+            song.id, song.data, song.volumeName,
+            preferredMode, background,
             song.rawDateModified, requireContext().isNightMode
         )
         val resolvedColor = resolveTitleColor(
@@ -620,7 +630,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         val background = titleBackgroundColor()
         val cacheKey = ControlColorCacheKey(
             TitleColorCacheKey(
-                song.id, preferredMode, background,
+                song.id, song.data, song.volumeName,
+                preferredMode, background,
                 song.rawDateModified, requireContext().isNightMode
             ),
             style
@@ -876,9 +887,19 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         if (current !in queue.indices) return
         val from = (current - 2).coerceAtLeast(0)
         val to = (current + 3).coerceAtMost(queue.size - 1)
-        val seenIds = mutableSetOf<Long>()
+        // Neighbour identity includes path and volume, so
+        // a same-id file on another volume is a separate
+        // neighbour with its own precompute, not a dupe.
+        val seenIdentities =
+            mutableSetOf<Triple<Long, String, String?>>()
         for (index in from..to) {
-            seenIds.add(queue[index].id)
+            val neighbour = queue[index]
+            seenIdentities.add(
+                Triple(
+                    neighbour.id, neighbour.data,
+                    neighbour.volumeName
+                )
+            )
         }
         // Cancel precompute jobs for songs that are no longer
         // neighbours (rapid skipping): stale jobs queued in the
@@ -888,7 +909,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         // neighbour again; the job's finally is identity-checked
         // so it cannot remove a newer job's entry.
         val obsoleteKeys = precomputeJobs.keys.filter {
-            it.songId !in seenIds
+            Triple(it.songId, it.dataPath, it.volumeName) !in
+                seenIdentities
         }
         for (key in obsoleteKeys) {
             precomputeJobs.remove(key)?.cancel()
@@ -896,10 +918,18 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         }
         // Current song first, so it wins the semaphore queue.
         precomputeTitleColor(queue[current])
-        val startedIds = mutableSetOf(queue[current].id)
+        val startedIdentities = mutableSetOf(
+            Triple(
+                queue[current].id, queue[current].data,
+                queue[current].volumeName
+            )
+        )
         for (index in from..to) {
             val song = queue[index]
-            if (startedIds.add(song.id)) {
+            if (startedIdentities.add(
+                    Triple(song.id, song.data, song.volumeName)
+                )
+            ) {
                 precomputeTitleColor(song)
             }
         }
@@ -962,7 +992,8 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
         }
         if (song.id == -1L || _binding == null) return
         val cacheKey = TitleColorCacheKey(
-            song.id, mode, background,
+            song.id, song.data, song.volumeName,
+            mode, background,
             song.rawDateModified, isNightMode
         )
         val controlCacheKey = ControlColorCacheKey(cacheKey, style)
@@ -1029,6 +1060,9 @@ class MiniPlayerFragment : Fragment(R.layout.fragment_mini_player),
                     if (currentBinding != null &&
                         context != null &&
                         song.id == playerViewModel.currentSong.id &&
+                        song.data == playerViewModel.currentSong.data &&
+                        song.volumeName ==
+                        playerViewModel.currentSong.volumeName &&
                         song.rawDateModified ==
                         playerViewModel.currentSong.rawDateModified &&
                         Preferences.nowPlayingScreen == style &&
