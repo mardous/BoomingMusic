@@ -53,4 +53,25 @@ public class AlbumCoverViewPager extends ViewPager {
 		}
 		return true;
 	}
+
+	/**
+	 * ViewPager keeps an internal {@code mDrawingOrderedChildren} list that is only
+	 * rebuilt on layout, while adding/removing pages (e.g. when the queue changes and
+	 * the adapter is replaced) updates {@link #getChildCount()} immediately. When that
+	 * happens in the middle of a touch or hover event dispatch, the base implementation
+	 * either throws {@link IndexOutOfBoundsException} or returns an index that is out of
+	 * range, crashing the app. Clamp to a guaranteed-valid index instead.
+	 */
+	@Override
+	protected int getChildDrawingOrder(int childCount, int i) {
+		try {
+			final int result = super.getChildDrawingOrder(childCount, i);
+			if (result >= 0 && result < childCount) {
+				return result;
+			}
+		} catch (IndexOutOfBoundsException ignored) {
+			// Fall through to the safe default below.
+		}
+		return Math.min(Math.max(i, 0), Math.max(childCount - 1, 0));
+	}
 }
