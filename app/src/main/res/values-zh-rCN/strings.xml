@@ -1025,14 +1025,6 @@
     <string name="permission_notifications_title">通知（可选）</string>
     <string name="permission_notifications_summary">此权限允许 Booming Music 在通知栏和锁屏界面上显示播放控制选项。</string>
     <string name="detect_instrumental_tracks_summary">根据曲名自动识别器乐曲目。</string>
-    <string name="grid_size_6" translatable="false"></string>
-    <string name="grid_size_4" translatable="false"></string>
-    <string name="grid_size_7" translatable="false"></string>
-    <string name="grid_size_8" translatable="false"></string>
-    <string name="grid_size_2" translatable="false"></string>
-    <string name="grid_size_3" translatable="false"></string>
-    <string name="grid_size_1" translatable="false"></string>
-    <string name="grid_size_5" translatable="false"></string>
     <string name="music_folders_summary">管理 Booming Music 有权访问的音乐文件夹。</string>
     <string name="music_folders_remove">移除文件夹</string>
     <string name="detect_instrumental_tracks_title">通过标题检测伴奏音轨</string>
