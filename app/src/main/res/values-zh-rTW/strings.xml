@@ -577,8 +577,6 @@
     <string name="now_playing_screen_title">樣式</string>
     <string name="open_on_play_title">播放時開啟</string>
     <string name="open_on_play_summary">開始播放歌曲後自動展開播放面板。</string>
-
-
     <string name="scrolling_text_title">捲動顯示歌名</string>
     <string name="scrolling_text_summary">在歌曲名稱過長時捲動顯示，可能會更加耗電。</string>
     <string name="extra_controls_title">額外控制項</string>
@@ -1026,4 +1024,29 @@
     <string name="backup_warning_database_ver">此備份中的部分資料（例如播放清單和歌詞）不相容，可能無法還原。</string>
     <string name="permission_notifications_title">通知（選用）</string>
     <string name="permission_notifications_summary">此權限允許 Booming Music 在通知欄和鎖定螢幕介面上顯示播放控制選項。</string>
+    <string name="detect_instrumental_tracks_summary"></string>
+    <string name="grid_size_6" translatable="false"></string>
+    <string name="music_folders_summary"></string>
+    <string name="music_folders_remove"></string>
+    <string name="detect_instrumental_tracks_title"></string>
+    <string name="storage_access_invalid_folder"></string>
+    <string name="progress_bar_style_default"></string>
+    <string name="grid_size_4" translatable="false"></string>
+    <string name="grid_size_7" translatable="false"></string>
+    <string name="grid_size_8" translatable="false"></string>
+    <string name="playback_progress"></string>
+    <string name="grid_size_2" translatable="false"></string>
+    <string name="music_folders_title"></string>
+    <string name="grid_size_3" translatable="false"></string>
+    <string name="progress_bar_style_title"></string>
+    <string name="grid_size_1" translatable="false"></string>
+    <string name="progress_bar_style_squiggly"></string>
+    <string name="music_folders_onboard_description"></string>
+    <string name="music_folders_onboard_title"></string>
+    <string name="music_folder_added"></string>
+    <string name="music_folder_removed"></string>
+    <string name="grid_size_5" translatable="false"></string>
+    <string name="progress_bar_style_flat"></string>
+    <string name="music_folders_add"></string>
+    <string name="music_folders_summary_empty"></string>
 </resources>
