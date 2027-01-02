@@ -583,8 +583,6 @@
     <string name="now_playing_screen_title">Stil</string>
     <string name="open_on_play_title">Öppna vid uppspelning</string>
     <string name="open_on_play_summary">Expandera panelen Nu Spelas automatiskt efter att ha påbörjat en låt.</string>
-
-
     <string name="scrolling_text_title">Aktivera rullande text</string>
     <string name="scrolling_text_summary">Rullar låttitlar när de är för långa för textrutan. Kan använda något mer batteri.</string>
     <string name="extra_controls_title">Extra kontroller</string>
@@ -1047,4 +1045,8 @@
     <string name="music_folder_removed">Musikmapp har tagits bort.</string>
     <string name="music_folders_add">Lägg till mapp</string>
     <string name="music_folders_summary_empty">Inga mappar valda.</string>
+    <string name="progress_bar_style_default">Standard</string>
+    <string name="playback_progress">Uppspelningsförlopp</string>
+    <string name="progress_bar_style_title">Förloppsindikatorstil</string>
+    <string name="progress_bar_style_flat">Platt</string>
 </resources>
