@@ -1033,4 +1033,20 @@
     <string name="grid_size_3" translatable="false"></string>
     <string name="grid_size_1" translatable="false"></string>
     <string name="grid_size_5" translatable="false"></string>
+    <string name="music_folders_summary">管理 Booming Music 有权访问的音乐文件夹。</string>
+    <string name="music_folders_remove">移除文件夹</string>
+    <string name="detect_instrumental_tracks_title">通过标题检测伴奏音轨</string>
+    <string name="storage_access_invalid_folder">此文件夹不可用。请选择您设备存储空间内的文件夹。</string>
+    <string name="progress_bar_style_default">默认</string>
+    <string name="playback_progress">回放进度</string>
+    <string name="music_folders_title">音乐文件夹</string>
+    <string name="progress_bar_style_title">进度条样式</string>
+    <string name="progress_bar_style_squiggly">波浪</string>
+    <string name="music_folders_onboard_description">选择您的音乐文件夹，以便 Booming Music 加载专辑封面并改进标签编辑功能。您的音乐库内容可不局限于文件夹内。</string>
+    <string name="music_folders_onboard_title">您的音乐文件夹</string>
+    <string name="music_folder_added">音乐文件夹已添加。</string>
+    <string name="music_folder_removed">音乐文件夹已移除。</string>
+    <string name="progress_bar_style_flat">平直</string>
+    <string name="music_folders_add">添加文件夹</string>
+    <string name="music_folders_summary_empty">未选择文件夹。</string>
 </resources>
