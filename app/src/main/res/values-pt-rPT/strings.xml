@@ -1063,4 +1063,8 @@
     <string name="progress_bar_style_flat">Plano</string>
     <string name="app_widget_library">Biblioteca</string>
     <string name="music_folders_add">Adicionar pasta</string>
+    <string name="app_widget_cookie"></string>
+    <string name="app_widget_grid_desc"></string>
+    <string name="app_widget_cookie_desc"></string>
+    <string name="app_widget_circle_desc"></string>
 </resources>
