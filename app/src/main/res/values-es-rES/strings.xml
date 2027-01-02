@@ -586,8 +586,6 @@
     <string name="now_playing_screen_title">Estilo</string>
     <string name="open_on_play_title">Abrir al reproducir</string>
     <string name="open_on_play_summary">Expanda el panel de reproducción ahora automáticamente después de empezar a reproducir una canción.</string>
-
-
     <string name="scrolling_text_title">Activar texto en desplazamiento</string>
     <string name="scrolling_text_summary">Desplaza los títulos de la canción cuando sea demasiado largo para ajustarse. Puede usar un poco más de batería.</string>
     <string name="extra_controls_title">Controles adicionales</string>
@@ -1046,4 +1044,27 @@
     <string name="backup_restore_summary">Gestionar copia de seguridad y restablecer.</string>
     <string name="select_backup_folder">Seleccionar carpeta de copia de seguridad</string>
     <string name="backup_app_version">Creado en</string>
+    <string name="grid_size_6" translatable="false"></string>
+    <string name="music_folders_summary"></string>
+    <string name="music_folders_remove"></string>
+    <string name="storage_access_invalid_folder"></string>
+    <string name="progress_bar_style_default"></string>
+    <string name="grid_size_4" translatable="false"></string>
+    <string name="grid_size_7" translatable="false"></string>
+    <string name="grid_size_8" translatable="false"></string>
+    <string name="playback_progress"></string>
+    <string name="grid_size_2" translatable="false"></string>
+    <string name="music_folders_title"></string>
+    <string name="grid_size_3" translatable="false"></string>
+    <string name="progress_bar_style_title"></string>
+    <string name="grid_size_1" translatable="false"></string>
+    <string name="progress_bar_style_squiggly"></string>
+    <string name="music_folders_onboard_description"></string>
+    <string name="music_folders_onboard_title"></string>
+    <string name="music_folder_added"></string>
+    <string name="music_folder_removed"></string>
+    <string name="grid_size_5" translatable="false"></string>
+    <string name="progress_bar_style_flat"></string>
+    <string name="music_folders_add"></string>
+    <string name="music_folders_summary_empty"></string>
 </resources>
