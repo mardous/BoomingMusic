@@ -657,8 +657,6 @@
     <string name="now_playing_screen_title">சூல் தண்டு</string>
     <string name="open_on_play_title">விளையாடும்போது திறக்கவும்</string>
     <string name="open_on_play_summary">பாடலைப் பாடத் தொடங்கிய பிறகு, இப்போது இயங்கும் பேனலைத் தானாக விரிவாக்கவும்.</string>
-
-
     <string name="scrolling_text_title">ச்க்ரோலிங் உரையை இயக்கவும்</string>
     <string name="scrolling_text_summary">பொருந்தாத அளவுக்கு நீளமாக இருக்கும்போது பாடல் தலைப்புகளை உருட்டும். பேட்டரியை சற்று அதிகமாக பயன்படுத்தலாம்.</string>
     <string name="extra_controls_title">கூடுதல் கட்டுப்பாடுகள்</string>

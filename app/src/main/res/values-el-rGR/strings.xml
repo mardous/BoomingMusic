@@ -585,8 +585,6 @@
     <string name="now_playing_screen_title">Στυλ</string>
     <string name="open_on_play_title">Άνοιγμα κατά την αναπαραγωγή</string>
     <string name="open_on_play_summary">Επέκταση του πίνακα Τώρα Αναπαραγωγή αυτόματα μετά την έναρξη αναπαραγωγής ενός τραγουδιού.</string>
-
-
     <string name="scrolling_text_title">Enable scrolling text</string>
     <string name="scrolling_text_summary">Scrolls song titles when too long to fit. May use slightly more battery.</string>
     <string name="extra_controls_title">Επιπλέον έλεγχοι</string>

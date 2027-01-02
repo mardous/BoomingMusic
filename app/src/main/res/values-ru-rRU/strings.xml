@@ -601,8 +601,6 @@
     <string name="now_playing_screen_title">Стиль</string>
     <string name="open_on_play_title">Открывать при воспроизведении</string>
     <string name="open_on_play_summary">Автоматически разворачивать панель «Сейчас играет» после начала воспроизведения песни.</string>
-
-
     <string name="scrolling_text_title">Включить прокрутку текста</string>
     <string name="scrolling_text_summary">Прокручивать длинные названия песен. Может незначительно увеличить расход батареи.</string>
     <string name="extra_controls_title">Дополнительные элементы управления</string>

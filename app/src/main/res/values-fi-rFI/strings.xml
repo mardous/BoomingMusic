@@ -583,8 +583,6 @@
     <string name="now_playing_screen_title">Tyyli</string>
     <string name="open_on_play_title">Avaa toiston aikana</string>
     <string name="open_on_play_summary">Laajenna nyt -soittopaneeli automaattisesti, kun olet aloittanut kappaleen soittamisen.</string>
-
-
     <string name="scrolling_text_title">Ota vieritysteksti käyttöön</string>
     <string name="scrolling_text_summary">Vierittää kappaleen otsikot, kun liian pitkä sopia. Saattaa käyttää hieman enemmän akkua.</string>
     <string name="extra_controls_title">Ylimääräiset tarkastukset</string>

@@ -601,8 +601,6 @@
     <string name="now_playing_screen_title">Стиль</string>
     <string name="open_on_play_title">Відкривати під час відтворення</string>
     <string name="open_on_play_summary">Автоматично розгортати панель «Зараз грає» після початку відтворення пісні.</string>
-
-
     <string name="scrolling_text_title">Увімкнути рухомий рядок</string>
     <string name="scrolling_text_summary">Гортає назви пісень, якщо вони занадто довгі. Може дещо швидше розряджати акумулятор.</string>
     <string name="extra_controls_title">Додаткові елементи керування</string>

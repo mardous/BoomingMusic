@@ -593,8 +593,6 @@
     <string name="now_playing_screen_title">Stil</string>
     <string name="open_on_play_title">Deschide la redare</string>
     <string name="open_on_play_summary">Extinde automat panoul de redare acum după ce pornește un cântec.</string>
-
-
     <string name="scrolling_text_title">Enable scrolling text</string>
     <string name="scrolling_text_summary">Scrolls song titles when too long to fit. May use slightly more battery.</string>
     <string name="extra_controls_title">Controale suplimentare</string>

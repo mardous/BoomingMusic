@@ -577,8 +577,6 @@
     <string name="now_playing_screen_title">样式</string>
     <string name="open_on_play_title">播放时打开</string>
     <string name="open_on_play_summary">开始播放歌曲后自动展开播放面板。</string>
-
-
     <string name="scrolling_text_title">滚动显示歌名</string>
     <string name="scrolling_text_summary">在歌曲名称过长时滚动显示。可能稍微更耗电。</string>
     <string name="extra_controls_title">额外控制按钮</string>
@@ -1027,4 +1025,20 @@
     <string name="permission_notifications_title">通知（可选）</string>
     <string name="permission_notifications_summary">此权限允许 Booming Music 在通知栏和锁屏界面上显示播放控制选项。</string>
     <string name="detect_instrumental_tracks_summary">根据曲名自动识别器乐曲目。</string>
+    <string name="music_folders_summary">管理 Booming Music 有权访问的音乐文件夹。</string>
+    <string name="music_folders_remove">移除文件夹</string>
+    <string name="detect_instrumental_tracks_title">通过标题检测伴奏音轨</string>
+    <string name="storage_access_invalid_folder">此文件夹不可用。请选择您设备存储空间内的文件夹。</string>
+    <string name="progress_bar_style_default">默认</string>
+    <string name="playback_progress">回放进度</string>
+    <string name="music_folders_title">音乐文件夹</string>
+    <string name="progress_bar_style_title">进度条样式</string>
+    <string name="progress_bar_style_squiggly">波浪</string>
+    <string name="music_folders_onboard_description">选择您的音乐文件夹，以便 Booming Music 加载专辑封面并改进标签编辑功能。您的音乐库内容可不局限于文件夹内。</string>
+    <string name="music_folders_onboard_title">您的音乐文件夹</string>
+    <string name="music_folder_added">音乐文件夹已添加。</string>
+    <string name="music_folder_removed">音乐文件夹已移除。</string>
+    <string name="progress_bar_style_flat">平直</string>
+    <string name="music_folders_add">添加文件夹</string>
+    <string name="music_folders_summary_empty">未选择文件夹。</string>
 </resources>
