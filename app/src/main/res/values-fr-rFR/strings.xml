@@ -1059,4 +1059,12 @@
     <string name="progress_bar_style_title">Style de la barre de progression</string>
     <string name="progress_bar_style_squiggly">Ondulations</string>
     <string name="progress_bar_style_flat">Plat</string>
+    <string name="grid_size_6" translatable="false"></string>
+    <string name="grid_size_4" translatable="false"></string>
+    <string name="grid_size_7" translatable="false"></string>
+    <string name="grid_size_8" translatable="false"></string>
+    <string name="grid_size_2" translatable="false"></string>
+    <string name="grid_size_3" translatable="false"></string>
+    <string name="grid_size_1" translatable="false"></string>
+    <string name="grid_size_5" translatable="false"></string>
 </resources>
