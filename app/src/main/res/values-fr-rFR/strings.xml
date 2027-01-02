@@ -593,8 +593,6 @@
     <string name="now_playing_screen_title">Style</string>
     <string name="open_on_play_title">Ouvrir lors de la lecture</string>
     <string name="open_on_play_summary">Développez automatiquement le panneau lecture en cours après avoir commencé à jouer une chanson.</string>
-
-
     <string name="scrolling_text_title">Activer le défilement du texte</string>
     <string name="scrolling_text_summary">Défile les titres des chansons lorsqu\'ils sont trop longs. Cela peut consommer plus de batterie.</string>
     <string name="extra_controls_title">Contrôles supplémentaires</string>
@@ -1056,4 +1054,9 @@
     <string name="music_folder_removed">Le dossier « Musique » a été supprimé.</string>
     <string name="music_folders_add">Ajouter un dossier</string>
     <string name="music_folders_summary_empty">Aucun dossier n\'a été sélectionné.</string>
+    <string name="progress_bar_style_default">Par défaut</string>
+    <string name="playback_progress">Progression de la lecture</string>
+    <string name="progress_bar_style_title">Style de la barre de progression</string>
+    <string name="progress_bar_style_squiggly">Ondulations</string>
+    <string name="progress_bar_style_flat">Plat</string>
 </resources>
