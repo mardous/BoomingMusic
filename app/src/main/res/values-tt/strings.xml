@@ -1016,4 +1016,8 @@
     <string name="stop_when_closed_from_recents_summary"></string>
     <string name="extra_controls_title"></string>
     <string name="carousel_effect_title"></string>
+    <plurals name="x_items">
+        </plurals>
+    <plurals name="x_playlists_selected">
+        </plurals>
 </resources>
