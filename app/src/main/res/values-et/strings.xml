@@ -634,8 +634,6 @@
     <string name="no_profile_imported">Ühtegi profiili pole imporditud.</string>
     <string name="not_supported">Tugi puudub</string>
     <string name="are_you_sure_you_want_to_reset_the_equalizer">Kas oled kindel, et soovid ekvalaiseri lähtestada? \n\nSellega eemaldad kõik oma profiilid.</string>
-
-
     <string name="image_size_large">Suur (aeglasem)</string>
     <string name="image_size_medium">Keskmine (vaikimisi, soovitatav)</string>
     <string name="image_size_small">Väike (kiire, aga kehvema kvaliteediga)</string>
@@ -1027,4 +1025,9 @@
     <string name="music_folder_removed">Muusikakaust on eemaldatud.</string>
     <string name="music_folders_add">Lisa kaust</string>
     <string name="music_folders_summary_empty">Kaustad on valimata.</string>
+    <string name="progress_bar_style_default">Vaikimisi</string>
+    <string name="playback_progress">Esituse edenemine</string>
+    <string name="progress_bar_style_title">Edenemisriba stiil</string>
+    <string name="progress_bar_style_squiggly">Vingerdav</string>
+    <string name="progress_bar_style_flat">Lame</string>
 </resources>
