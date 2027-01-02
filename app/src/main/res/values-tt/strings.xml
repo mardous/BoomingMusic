@@ -997,4 +997,18 @@
     <string name="backup_restore_summary"></string>
     <string name="music_folders_summary_empty"></string>
     <string name="swipe_up_queue_title"></string>
+    <plurals name="x_albums">
+        </plurals>
+    <plurals name="x_songs">
+        </plurals>
+    <plurals name="x_plays">
+        </plurals>
+    <plurals name="albums">
+        </plurals>
+    <plurals name="x_times">
+        </plurals>
+    <plurals name="x_artists">
+        </plurals>
+    <plurals name="songs">
+        </plurals>
 </resources>
