@@ -601,8 +601,6 @@
     <string name="now_playing_screen_title">Styl odtwarzacza</string>
     <string name="open_on_play_title">Otwórz przy odtwarzaniu</string>
     <string name="open_on_play_summary">Automatycznie rozwiń panel Teraz Odtwarzane po odtworzeniu utworu.</string>
-
-
     <string name="scrolling_text_title">Przewijanie tekstu</string>
     <string name="scrolling_text_summary">Przewija tytuły piosenek, jeśli są za długie, aby zmieścić je na ekranie. Może nieznacznie zwiększyć zużycie baterii.</string>
     <string name="extra_controls_title">Dodatkowe przyciski</string>
@@ -1065,4 +1063,17 @@
     <string name="music_folder_removed">Usunięto folder z muzyką.</string>
     <string name="music_folders_add">Dodaj folder</string>
     <string name="music_folders_summary_empty">Nie wybrano żadnego folderu.</string>
+    <string name="grid_size_6" translatable="false"></string>
+    <string name="progress_bar_style_default"></string>
+    <string name="grid_size_4" translatable="false"></string>
+    <string name="grid_size_7" translatable="false"></string>
+    <string name="grid_size_8" translatable="false"></string>
+    <string name="playback_progress"></string>
+    <string name="grid_size_2" translatable="false"></string>
+    <string name="grid_size_3" translatable="false"></string>
+    <string name="progress_bar_style_title"></string>
+    <string name="grid_size_1" translatable="false"></string>
+    <string name="progress_bar_style_squiggly"></string>
+    <string name="grid_size_5" translatable="false"></string>
+    <string name="progress_bar_style_flat"></string>
 </resources>
