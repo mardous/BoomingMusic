@@ -577,8 +577,6 @@
     <string name="now_playing_screen_title">样式</string>
     <string name="open_on_play_title">播放时打开</string>
     <string name="open_on_play_summary">开始播放歌曲后自动展开播放面板。</string>
-
-
     <string name="scrolling_text_title">滚动显示歌名</string>
     <string name="scrolling_text_summary">在歌曲名称过长时滚动显示。可能稍微更耗电。</string>
     <string name="extra_controls_title">额外控制按钮</string>
@@ -1027,4 +1025,12 @@
     <string name="permission_notifications_title">通知（可选）</string>
     <string name="permission_notifications_summary">此权限允许 Booming Music 在通知栏和锁屏界面上显示播放控制选项。</string>
     <string name="detect_instrumental_tracks_summary">根据曲名自动识别器乐曲目。</string>
+    <string name="grid_size_6" translatable="false"></string>
+    <string name="grid_size_4" translatable="false"></string>
+    <string name="grid_size_7" translatable="false"></string>
+    <string name="grid_size_8" translatable="false"></string>
+    <string name="grid_size_2" translatable="false"></string>
+    <string name="grid_size_3" translatable="false"></string>
+    <string name="grid_size_1" translatable="false"></string>
+    <string name="grid_size_5" translatable="false"></string>
 </resources>
