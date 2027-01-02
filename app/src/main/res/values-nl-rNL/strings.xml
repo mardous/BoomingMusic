@@ -585,8 +585,6 @@
     <string name="now_playing_screen_title">Stijl</string>
     <string name="open_on_play_title">Openen bij afspelen</string>
     <string name="open_on_play_summary">Uitvouwen van het Nu Afspelen paneel automatisch nadat u een nummer heeft afgespeeld.</string>
-
-
     <string name="scrolling_text_title">Scrollende tekst inschakelen</string>
     <string name="scrolling_text_summary">Scrolt liedjes wanneer ze te lang zijn om te passen. Kan iets meer batterij gebruiken.</string>
     <string name="extra_controls_title">Extra controles</string>
@@ -1047,4 +1045,9 @@
     <string name="music_folder_removed">Muziekmap verwijderd.</string>
     <string name="music_folders_add">Map toevoegen</string>
     <string name="music_folders_summary_empty">Geen mappen geselecteerd.</string>
+    <string name="progress_bar_style_default">Standaard</string>
+    <string name="playback_progress">Terugspeelvoortgang</string>
+    <string name="progress_bar_style_title">Voortgangsbalk stijl</string>
+    <string name="progress_bar_style_squiggly">Kronkelend</string>
+    <string name="progress_bar_style_flat">Plat</string>
 </resources>
